@@ -6,10 +6,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
-from tokenizers import Tokenizer
 
-from engine.models.onnx_text import find_model_file
+from engine.models.runtime import CPU, DEFAULT_THREADS, load_tokenizer, make_session
 
 
 class OnnxReranker:
@@ -20,13 +18,12 @@ class OnnxReranker:
         model_dir: str | Path,
         *,
         max_length: int = 256,
-        providers: Sequence[str] = ("CPUExecutionProvider",),
+        threads: int = DEFAULT_THREADS,
+        providers: Sequence[str] = CPU,
     ) -> None:
         model_dir = Path(model_dir)
-        self.tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
-        self.tokenizer.enable_truncation(max_length)
-        self.tokenizer.enable_padding()
-        self.session = ort.InferenceSession(str(find_model_file(model_dir)), providers=list(providers))
+        self.session = make_session(model_dir, threads=threads, providers=providers)
+        self.tokenizer = load_tokenizer(model_dir, max_length)
         self._input_names = {i.name for i in self.session.get_inputs()}
 
     def score(self, query: str, passages: Sequence[str]) -> np.ndarray:
