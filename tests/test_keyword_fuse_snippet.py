@@ -47,3 +47,23 @@ def test_snippet_falls_back_to_anchor_then_start():
     assert anchored.startswith("… gamma")
     assert make_snippet(text, ["zzz"], max_words=2) == "alpha beta …"
     assert make_snippet("", ["x"]) == ""
+
+
+def test_sliding_window_matches_brute_force():
+    import random
+
+    from engine.search.snippet import _best_window
+
+    rng = random.Random(1)
+    for _ in range(200):
+        n_terms, size = rng.randint(1, 4), rng.randint(1, 6)
+        hits = [
+            tuple(t for t in range(n_terms) if rng.random() < 0.2)
+            for _ in range(rng.randint(0, 30))
+        ]
+        best, best_score = None, 0
+        for start, h in enumerate(hits):
+            score = len({t for w in hits[start : start + size] for t in w})
+            if h and score > best_score:
+                best, best_score = start, score
+        assert _best_window(hits, n_terms, size) == best

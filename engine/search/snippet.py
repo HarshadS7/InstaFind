@@ -17,6 +17,50 @@ def _matches(word: str, term: str) -> bool:
     return shared >= _MIN_PREFIX and word[:shared] == term[:shared]
 
 
+def _term_hits(words: list[str], terms: list[str]) -> list[tuple[int, ...]]:
+    """For each word, the indexes of the query terms it matches. Pages repeat words, so cache."""
+    cache: dict[str, tuple[int, ...]] = {}
+    out = []
+    for word in words:
+        hit = cache.get(word)
+        if hit is None:
+            hit = cache[word] = tuple(i for i, t in enumerate(terms) if _matches(word, t))
+        out.append(hit)
+    return out
+
+
+def _best_window(hits: list[tuple[int, ...]], n_terms: int, size: int) -> int | None:
+    """Start of the `size`-word window covering the most distinct terms, in one pass.
+
+    Only windows that start on a hit count. None if no word matches.
+    """
+    counts = [0] * n_terms
+    covered = 0
+
+    def enter(word_hits: tuple[int, ...]) -> None:
+        nonlocal covered
+        for t in word_hits:
+            covered += counts[t] == 0
+            counts[t] += 1
+
+    def leave(word_hits: tuple[int, ...]) -> None:
+        nonlocal covered
+        for t in word_hits:
+            counts[t] -= 1
+            covered -= counts[t] == 0
+
+    for word_hits in hits[:size]:
+        enter(word_hits)
+    best_start, best_score = None, 0
+    for start, word_hits in enumerate(hits):
+        if word_hits and covered > best_score:
+            best_start, best_score = start, covered
+        leave(word_hits)
+        if start + size < len(hits):
+            enter(hits[start + size])
+    return best_start
+
+
 def make_snippet(
     text: str, terms: list[str], *, anchor: int | None = None, max_words: int = 32
 ) -> str:
@@ -27,15 +71,8 @@ def make_snippet(
     words = [(m.start(), m.end(), m.group()) for m in _WORD.finditer(text)]
     if not words:
         return ""
-    hits = [{t for t in terms if _matches(w, t)} for _, _, w in words]
-
-    best_start, best_score = None, 0
-    for start in range(len(words)):
-        if not hits[start]:
-            continue  # windows worth showing start on a hit
-        covered = set().union(*hits[start : start + max_words])
-        if len(covered) > best_score:
-            best_start, best_score = start, len(covered)
+    hits = _term_hits([w for _, _, w in words], terms)
+    best_start = _best_window(hits, len(terms), max_words)
 
     if best_start is None:
         best_start = next((i for i, (s, _, _) in enumerate(words) if s >= (anchor or 0)), 0)
