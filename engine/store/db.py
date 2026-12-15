@@ -1,0 +1,273 @@
+"""SQLite store: files, pages, chunks and their FTS5 keyword indexes."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from engine.contracts import FileRecord, PageRecord
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS files (
+    id            INTEGER PRIMARY KEY,
+    path          TEXT NOT NULL UNIQUE,
+    name          TEXT NOT NULL,
+    ext           TEXT NOT NULL,
+    size          INTEGER NOT NULL,
+    mtime         REAL NOT NULL,
+    folder        TEXT NOT NULL,
+    indexed_mtime REAL
+);
+
+CREATE TABLE IF NOT EXISTS pages (
+    id             INTEGER PRIMARY KEY,
+    file_id        INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    page_no        INTEGER NOT NULL,
+    chapter        TEXT,
+    has_text_layer INTEGER NOT NULL,
+    width          REAL NOT NULL,
+    height         REAL NOT NULL,
+    text           TEXT NOT NULL,
+    words          TEXT NOT NULL DEFAULT '[]',
+    image_boxes    TEXT NOT NULL DEFAULT '[]',
+    UNIQUE (file_id, page_no)
+);
+
+CREATE TABLE IF NOT EXISTS chunks (
+    id      INTEGER PRIMARY KEY,
+    page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    start   INTEGER NOT NULL,
+    end     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunks_page ON chunks(page_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
+    text, chapter,
+    content='pages', content_rowid='id',
+    tokenize='porter unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS pages_ai AFTER INSERT ON pages BEGIN
+    INSERT INTO pages_fts(rowid, text, chapter) VALUES (new.id, new.text, new.chapter);
+END;
+CREATE TRIGGER IF NOT EXISTS pages_ad AFTER DELETE ON pages BEGIN
+    INSERT INTO pages_fts(pages_fts, rowid, text, chapter)
+    VALUES ('delete', old.id, old.text, old.chapter);
+END;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
+    name, folder,
+    content='files', content_rowid='id',
+    tokenize='unicode61 remove_diacritics 2',
+    prefix='2 3'
+);
+CREATE TRIGGER IF NOT EXISTS files_ai AFTER INSERT ON files BEGIN
+    INSERT INTO files_fts(rowid, name, folder) VALUES (new.id, new.name, new.folder);
+END;
+CREATE TRIGGER IF NOT EXISTS files_ad AFTER DELETE ON files BEGIN
+    INSERT INTO files_fts(files_fts, rowid, name, folder)
+    VALUES ('delete', old.id, old.name, old.folder);
+END;
+CREATE TRIGGER IF NOT EXISTS files_au AFTER UPDATE OF name, folder ON files BEGIN
+    INSERT INTO files_fts(files_fts, rowid, name, folder)
+    VALUES ('delete', old.id, old.name, old.folder);
+    INSERT INTO files_fts(rowid, name, folder) VALUES (new.id, new.name, new.folder);
+END;
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class PageRow:
+    id: int
+    file_id: int
+    path: str
+    name: str
+    page_no: int
+    chapter: str | None
+    text: str
+    width: float
+    height: float
+
+
+@dataclass(frozen=True, slots=True)
+class FileRow:
+    id: int
+    path: str
+    name: str
+    mtime: float
+    indexed_mtime: float | None
+
+
+class Store:
+    """Single-writer SQLite store. One instance per process."""
+
+    def __init__(self, path: str | Path = ":memory:") -> None:
+        self.conn = sqlite3.connect(str(path), check_same_thread=False)
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        if str(path) != ":memory:":
+            self.conn.execute("PRAGMA journal_mode = WAL")
+            self.conn.execute("PRAGMA synchronous = NORMAL")
+        self.conn.executescript(_SCHEMA)
+        self.conn.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
+            (str(SCHEMA_VERSION),),
+        )
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def __enter__(self) -> Store:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    # ---------- files ----------
+
+    def upsert_file(self, rec: FileRecord) -> int:
+        row = self.conn.execute(
+            """
+            INSERT INTO files(path, name, ext, size, mtime, folder)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(path) DO UPDATE SET
+                name = excluded.name, ext = excluded.ext, size = excluded.size,
+                mtime = excluded.mtime, folder = excluded.folder
+            RETURNING id
+            """,
+            (rec.path, rec.name, rec.ext.lower(), rec.size, rec.mtime, rec.folder),
+        ).fetchone()
+        self.conn.commit()
+        return row[0]
+
+    def get_file(self, path: str) -> FileRow | None:
+        row = self.conn.execute(
+            "SELECT id, path, name, mtime, indexed_mtime FROM files WHERE path = ?", (path,)
+        ).fetchone()
+        return FileRow(*row) if row else None
+
+    def files_by_id(self, ids: Sequence[int]) -> dict[int, FileRow]:
+        rows = self._select_in(
+            "SELECT id, path, name, mtime, indexed_mtime FROM files WHERE id IN ({})", ids
+        )
+        return {r[0]: FileRow(*r) for r in rows}
+
+    def mark_indexed(self, file_id: int, mtime: float) -> None:
+        self.conn.execute("UPDATE files SET indexed_mtime = ? WHERE id = ?", (mtime, file_id))
+        self.conn.commit()
+
+    def delete_file(self, path: str) -> list[int]:
+        """Delete a file and everything under it. Returns removed chunk ids."""
+        row = self.conn.execute("SELECT id FROM files WHERE path = ?", (path,)).fetchone()
+        if row is None:
+            return []
+        chunk_ids = self._chunk_ids_for_file(row[0])
+        self.conn.execute("DELETE FROM files WHERE id = ?", (row[0],))
+        self.conn.commit()
+        return chunk_ids
+
+    # ---------- pages and chunks ----------
+
+    def replace_pages(
+        self, file_id: int, pages: Iterable[PageRecord]
+    ) -> tuple[list[int], list[int]]:
+        """Replace all pages of a file. Returns (new page ids, removed chunk ids)."""
+        removed = self._chunk_ids_for_file(file_id)
+        with self.conn:
+            self.conn.execute("DELETE FROM pages WHERE file_id = ?", (file_id,))
+            page_ids = [
+                self.conn.execute(
+                    """
+                    INSERT INTO pages(file_id, page_no, chapter, has_text_layer,
+                                      width, height, text, words, image_boxes)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                    """,
+                    (
+                        file_id,
+                        p.page_no,
+                        p.chapter,
+                        int(p.has_text_layer),
+                        p.page_size[0],
+                        p.page_size[1],
+                        p.text,
+                        json.dumps([[w.text, *w.box] for w in p.words]),
+                        json.dumps([list(b) for b in p.image_boxes]),
+                    ),
+                ).fetchone()[0]
+                for p in pages
+            ]
+        return page_ids, removed
+
+    def add_chunks(self, page_id: int, spans: Sequence[tuple[int, int]]) -> list[int]:
+        with self.conn:
+            return [
+                self.conn.execute(
+                    "INSERT INTO chunks(page_id, start, end) VALUES (?, ?, ?) RETURNING id",
+                    (page_id, start, end),
+                ).fetchone()[0]
+                for start, end in spans
+            ]
+
+    def chunk_pages(self, chunk_ids: Sequence[int]) -> dict[int, tuple[int, int, int]]:
+        """Map chunk id -> (page id, start, end). Unknown ids are left out."""
+        rows = self._select_in(
+            "SELECT id, page_id, start, end FROM chunks WHERE id IN ({})", chunk_ids
+        )
+        return {r[0]: (r[1], r[2], r[3]) for r in rows}
+
+    def page_rows(self, page_ids: Sequence[int]) -> dict[int, PageRow]:
+        rows = self._select_in(
+            """
+            SELECT p.id, p.file_id, f.path, f.name, p.page_no, p.chapter, p.text,
+                   p.width, p.height
+            FROM pages p JOIN files f ON f.id = p.file_id
+            WHERE p.id IN ({})
+            """,
+            page_ids,
+        )
+        return {r[0]: PageRow(*r) for r in rows}
+
+    # ---------- keyword search ----------
+
+    def search_pages_fts(self, match: str, limit: int) -> list[tuple[int, float]]:
+        """Pages matching an FTS5 expression, best first, as (page id, bm25)."""
+        return self.conn.execute(
+            """
+            SELECT rowid, bm25(pages_fts, 1.0, 0.5) AS score FROM pages_fts
+            WHERE pages_fts MATCH ? ORDER BY score LIMIT ?
+            """,
+            (match, limit),
+        ).fetchall()
+
+    def search_files_fts(self, match: str, limit: int) -> list[tuple[int, float]]:
+        """Files whose name or folder match, best first, as (file id, bm25)."""
+        return self.conn.execute(
+            """
+            SELECT rowid, bm25(files_fts, 1.0, 0.3) AS score FROM files_fts
+            WHERE files_fts MATCH ? ORDER BY score LIMIT ?
+            """,
+            (match, limit),
+        ).fetchall()
+
+    # ---------- helpers ----------
+
+    def _chunk_ids_for_file(self, file_id: int) -> list[int]:
+        return [
+            r[0]
+            for r in self.conn.execute(
+                "SELECT c.id FROM chunks c JOIN pages p ON p.id = c.page_id WHERE p.file_id = ?",
+                (file_id,),
+            )
+        ]
+
+    def _select_in(self, sql: str, ids: Sequence[int]) -> list[tuple]:
+        if not ids:
+            return []
+        placeholders = ",".join("?" * len(ids))
+        return self.conn.execute(sql.format(placeholders), tuple(ids)).fetchall()
