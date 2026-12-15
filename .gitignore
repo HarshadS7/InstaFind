@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Local data: never commit
+bench/corpus/
+bench/reports/*.local.*
+models/
+*.onnx
+*.sqlite
+*.sqlite-*
+*.usearch
+data/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Node / Tauri
+node_modules/
+app/src-tauri/target/
