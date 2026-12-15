@@ -1,0 +1,152 @@
+"""Hybrid search: page keywords + chunk embeddings + file names, merged with RRF (contract 4.3)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from engine.contracts import Result, ResultKind, Scope
+from engine.models.base import Reranker, TextEmbedder
+from engine.search.fuse import rrf
+from engine.search.keyword import content_terms, query_terms, to_match
+from engine.search.rerank import rerank
+from engine.search.snippet import make_snippet
+from engine.store.db import Store
+from engine.store.vectors import VectorIndex
+
+PageKey = tuple[str, int]  # ("p", page id) or ("f", file id)
+
+
+@dataclass(frozen=True, slots=True)
+class SearchConfig:
+    keyword_k: int = 100
+    dense_k: int = 100
+    file_k: int = 20
+    rrf_k: int = 60
+    # keyword pages, dense pages, file name matching every term, file name matching any term
+    weights: tuple[float, float, float, float] = (1.0, 1.0, 1.5, 0.8)
+    snippet_words: int = 32
+    rerank_n: int = 20  # 0 turns reranking off
+    # Meaning-only hits below this cosine similarity are noise. Calibrate on the benchmark.
+    dense_min_similarity: float = 0.2
+
+
+@dataclass(slots=True)
+class _DenseHits:
+    ranking: list[PageKey]
+    anchor: dict[int, int]  # page id -> char offset of its best chunk
+    score: dict[int, float]  # page id -> best chunk similarity
+
+
+def _norm(path: str) -> str:
+    return path.replace("\\", "/").casefold()
+
+
+def in_scope(path: str, scope: Scope | None) -> bool:
+    if scope is None:
+        return True
+    p = _norm(path)
+    checks = []
+    if scope.paths:
+        checks.append(p in {_norm(x) for x in scope.paths})
+    if scope.folders:
+        checks.append(any(p.startswith(_norm(f).rstrip("/") + "/") for f in scope.folders))
+    if scope.exts:
+        checks.append(p.rsplit(".", 1)[-1] in {e.lower().lstrip(".") for e in scope.exts})
+    return all(checks)
+
+
+class Searcher:
+    def __init__(
+        self,
+        store: Store,
+        vectors: VectorIndex,
+        embedder: TextEmbedder,
+        config: SearchConfig = SearchConfig(),
+        reranker: Reranker | None = None,
+    ) -> None:
+        self.store = store
+        self.vectors = vectors
+        self.embedder = embedder
+        self.config = config
+        self.reranker = reranker
+
+    def search(self, query: str, scope: Scope | None = None, limit: int = 20) -> list[Result]:
+        terms = query_terms(query)
+        if not terms:
+            return []
+        cfg = self.config
+        keyword = self._keyword_pages(content_terms(terms))
+        dense = self._dense_pages(query)
+        rankings = [
+            keyword,
+            dense.ranking,
+            self._file_names(terms, require_all=True),
+            self._file_names(terms, require_all=False),
+        ]
+        fused = rrf(rankings, k=cfg.rrf_k, weights=cfg.weights)
+
+        # Collect enough for the reranker, plus extra so scope filtering still fills `want`.
+        rerank_n = cfg.rerank_n if self.reranker else 0
+        want = max(limit, rerank_n)
+        top = fused[: want * 3 if scope else want]
+        pages = self.store.page_rows([key[1] for key, _ in top if key[0] == "p"])
+        file_rows = self.store.files_by_id([key[1] for key, _ in top if key[0] == "f"])
+
+        results: list[Result] = []
+        for (kind, item_id), score in top:
+            if kind == "p" and (row := pages.get(item_id)) and in_scope(row.path, scope):
+                results.append(
+                    Result(
+                        path=row.path,
+                        title=row.name,
+                        score=score,
+                        kind=ResultKind.TEXT,
+                        page=row.page_no,
+                        chapter=row.chapter,
+                        snippet=make_snippet(
+                            row.text,
+                            terms,
+                            anchor=dense.anchor.get(item_id),
+                            max_words=cfg.snippet_words,
+                        ),
+                        extra={"dense": dense.score.get(item_id, 0.0)},
+                    )
+                )
+            elif kind == "f" and (f := file_rows.get(item_id)) and in_scope(f.path, scope):
+                results.append(Result(path=f.path, title=f.name, score=score, kind=ResultKind.FILE))
+            if len(results) == want:
+                break
+        if rerank_n:
+            results = rerank(query, results, self.reranker, rerank_n)
+        return results[:limit]
+
+    def _keyword_pages(self, terms: list[str]) -> list[PageKey]:
+        match = to_match(terms)
+        if match is None:
+            return []
+        return [("p", pid) for pid, _ in self.store.search_pages_fts(match, self.config.keyword_k)]
+
+    def _file_names(self, terms: list[str], *, require_all: bool) -> list[PageKey]:
+        match = to_match(terms, prefix_last=True, require_all=require_all)
+        if match is None:
+            return []
+        return [("f", fid) for fid, _ in self.store.search_files_fts(match, self.config.file_k)]
+
+    def _dense_pages(self, query: str) -> _DenseHits:
+        hits = _DenseHits([], {}, {})
+        if not len(self.vectors):
+            return hits
+        vector = self.embedder.embed_queries([query])[0]
+        chunk_hits = self.vectors.search(vector, self.config.dense_k)
+        chunks = self.store.chunk_pages([cid for cid, _ in chunk_hits])
+        for chunk_id, similarity in chunk_hits:
+            if similarity < self.config.dense_min_similarity:
+                break  # hits are sorted, the rest are weaker
+            if chunk_id not in chunks:
+                continue  # chunk deleted since the vector was written
+            page_id, start, _ = chunks[chunk_id]
+            if page_id not in hits.score:  # first hit is the page's best chunk
+                hits.ranking.append(("p", page_id))
+                hits.anchor[page_id] = start
+                hits.score[page_id] = similarity
+        return hits
