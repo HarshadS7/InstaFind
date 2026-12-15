@@ -25,7 +25,9 @@ class SearchConfig:
     # keyword pages, dense pages, file name matching every term, file name matching any term
     weights: tuple[float, float, float, float] = (1.0, 1.0, 1.5, 0.8)
     snippet_words: int = 32
-    rerank_n: int = 20  # 0 turns reranking off
+    # Rerank the top N with a cross-encoder. Off by default: ~270 ms for 20 on a laptop CPU,
+    # over the whole 200 ms budget. Turn on once the benchmark shows it pays for itself.
+    rerank_n: int = 0
     # Meaning-only hits below this cosine similarity are noise. Calibrate on the benchmark.
     dense_min_similarity: float = 0.2
 
