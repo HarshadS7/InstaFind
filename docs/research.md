@@ -146,6 +146,25 @@ Sources: [Fenn site](https://www.usefenn.com/) · [Pipeline Monk review](https:/
 5. Highlighting: hit rate of the chosen box against hand-labelled figure boxes.
 6. Index size per 1,000 pages for each tier.
 
+### First measurements (2026-12-16)
+
+**Setup:**
+- **Laptop:** i5-12500H (12 cores / 16 threads), 16 GB RAM, on AC power.
+- **Corpus:** synthetic, 1,000 pages of ~380 words each, about 3,000 chunks.
+- **Caveat:** a game was running in the background and using about 3 cores. Treat every number as pessimistic and noisy, and re-measure on an idle machine with the real corpus.
+
+| What | Result | Notes |
+|---|---|---|
+| ONNX threads for small models | **4 is best** | Default (16 threads) is 2–4× slower: syncing threads across the CPU's fast and slow cores dominates |
+| Query embedding (bge-small int8, 17 tokens) | **16 ms** isolated, up to 90 ms under load | Fine for the budget |
+| Indexing throughput (bge-small int8, 160-word chunks) | **~10 chunks/s** (~3 pages/s) | About the CPU's physical limit for this model size. An 800-page book takes ~4 min, which confirms that tiered and lazy indexing is necessary. |
+| Keyword + filename + vector lookup | **~8 ms** total | SQLite FTS5 and usearch are not the bottleneck |
+| Full search without model time | 93 → **37 ms** | Snippets were the bottleneck; fixed with a sliding window |
+| Rerank top 20 (jina-tiny int8, 4 threads) | **~270 ms** | Over budget on its own, so reranking is **off by default** |
+| Rerank top 10 | ~120–500 ms | Revisit with the benchmark: rerank only when the top scores are close |
+
+**Next measurements need real data:** recall@5 on the benchmark set once Person C's PDF reader and queries land, and timings on an idle machine.
+
 ---
 
 ## 9. Reuse check (2026-12-14)
