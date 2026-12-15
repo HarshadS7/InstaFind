@@ -10,12 +10,12 @@ build/
 # Local data: never commit
 bench/corpus/
 bench/reports/*.local.*
-models/
+/models/
 *.onnx
 *.sqlite
 *.sqlite-*
 *.usearch
-data/
+/data/
 
 # Editors / OS
 .vscode/
