@@ -1,4 +1,8 @@
+import os
+from pathlib import Path
+
 import numpy as np
+import pytest
 
 from engine.contracts import Result, ResultKind
 from engine.search.rerank import passage_for, rerank
@@ -28,3 +32,20 @@ def test_rerank_reorders_only_head():
 def test_rerank_single_result_untouched():
     results = [_r("a")]
     assert rerank("q", results, ByLength(), top_n=5) == results
+
+
+RERANK_DIR = Path(os.environ.get("INSTAFIND_RERANK_MODEL", "models/jina-reranker-v1-tiny-en"))
+
+
+@pytest.mark.skipif(not RERANK_DIR.exists(), reason="reranker model not downloaded")
+def test_real_reranker_prefers_relevant_passage():
+    from engine.models.onnx_rerank import OnnxReranker
+
+    scores = OnnxReranker(RERANK_DIR).score(
+        "two processes waiting on each other forever",
+        [
+            "Photosynthesis converts light into chemical energy.",
+            "Deadlock occurs when processes hold resources and wait for each other.",
+        ],
+    )
+    assert scores.shape == (2,) and scores[1] > scores[0]
