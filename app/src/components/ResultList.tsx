@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { thumbUrl } from "../api/client";
 import type { Result } from "../api/types";
 
 export const ROW_HEIGHT = 64;
@@ -57,9 +58,14 @@ export function ResultList({ results, selected, message, onSelect, onOpen }: Pro
           onMouseMove={() => i !== selected && onSelect(i)}
           onClick={() => onOpen(r)}
         >
-          <div className="title">{r.title}</div>
-          <div className="meta">{metaLine(r)}</div>
-          {r.snippet && <div className="snippet">{r.snippet}</div>}
+          {r.thumbnail && (
+            <img className="thumb" src={thumbUrl(r.thumbnail)} alt="" loading="lazy" />
+          )}
+          <div className="text">
+            <div className="title">{r.title}</div>
+            <div className="meta">{metaLine(r)}</div>
+            {r.snippet && <div className="snippet">{r.snippet}</div>}
+          </div>
         </li>
       ))}
     </ul>

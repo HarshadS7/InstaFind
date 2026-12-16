@@ -45,7 +45,7 @@ export default function App() {
     setViewing(result);
   };
 
-  if (viewing) return <PdfViewer result={viewing} onClose={() => setViewing(null)} />;
+  if (viewing) return <PdfViewer result={viewing} query={query} onClose={() => setViewing(null)} />;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const last = results.length - 1;

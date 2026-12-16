@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { search } from "../api/client";
-import type { Result } from "../api/types";
+import type { Result, Scope } from "../api/types";
 
 const DEBOUNCE_MS = 120;
 
@@ -12,8 +12,15 @@ export interface SearchState {
 
 const EMPTY: SearchState = { results: [], tookMs: null, error: null };
 
+export interface SearchOptions {
+  scope?: Scope;
+  limit?: number;
+}
+
 /** Debounced search that drops stale responses. An empty query clears the results. */
-export function useSearch(query: string): SearchState {
+export function useSearch(query: string, options: SearchOptions = {}): SearchState {
+  // Options are usually inline objects, so depend on their content, not their identity.
+  const optionsKey = JSON.stringify(options);
   const [state, setState] = useState<SearchState>(EMPTY);
 
   useEffect(() => {
@@ -23,7 +30,7 @@ export function useSearch(query: string): SearchState {
     }
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      search({ query }, abort.signal)
+      search({ query, ...(JSON.parse(optionsKey) as SearchOptions) }, abort.signal)
         .then((r) => setState({ results: r.results, tookMs: r.took_ms, error: null }))
         .catch((e: unknown) => {
           if (abort.signal.aborted) return;
@@ -34,7 +41,7 @@ export function useSearch(query: string): SearchState {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [query]);
+  }, [query, optionsKey]);
 
   return state;
 }

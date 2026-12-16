@@ -8,6 +8,7 @@ from pathlib import Path
 
 from engine.api.backend import Settings, Status, TierProgress
 from engine.contracts import Highlight, Result, ResultKind, Scope
+from engine.search.searcher import in_scope
 
 _PAGE = (595.0, 842.0)  # A4 in PDF points
 
@@ -29,42 +30,49 @@ def placeholder_png(width: int = 96, height: int = 128, gray: int = 235) -> byte
 
 
 class MockBackend:
-    def __init__(self) -> None:
+    """Canned results. Give it a real PDF and the results point at it, so the viewer can open
+    them (the boxes are made up, but the page and file are real)."""
+
+    def __init__(self, demo_pdf: Path | None = None) -> None:
         self._settings = Settings()
         self.opened: list[str] = []
+        self._pdf = demo_pdf
 
     def search(self, query: str, scope: Scope | None, limit: int) -> list[Result]:
+        doc = self._pdf.as_posix() if self._pdf else "C:/Courses/os/operating-systems.pdf"
+        text_page, figure_page = (2, 3) if self._pdf else (412, 415)
+        notes = f"{query.strip().replace(' ', '-')}-notes.docx"
         results = [
             Result(
-                path="C:/Courses/os/operating-systems.pdf",
+                path=doc,
                 title="operating-systems.pdf",
                 score=0.92,
                 kind=ResultKind.TEXT,
-                page=412,
+                page=text_page,
                 chapter="Chapter 7: Deadlocks",
                 snippet=f"…a set of processes is deadlocked when each waits for {query}…",
-                highlight=Highlight(boxes=((72.0, 310.0, 280.0, 326.0),), page_size=_PAGE),
+                highlight=Highlight(boxes=((72.0, 100.0, 280.0, 116.0),), page_size=_PAGE),
                 thumbnail="/thumb/1",
             ),
             Result(
-                path="C:/Courses/os/operating-systems.pdf",
+                path=doc,
                 title="operating-systems.pdf",
                 score=0.81,
                 kind=ResultKind.FIGURE,
-                page=415,
+                page=figure_page,
                 chapter="Chapter 7: Deadlocks",
                 snippet="Figure 7.3: Resource-allocation graph with a cycle",
-                highlight=Highlight(boxes=((90.0, 200.0, 500.0, 420.0),), page_size=_PAGE),
+                highlight=Highlight(boxes=((90.0, 300.0, 500.0, 520.0),), page_size=_PAGE),
                 thumbnail="/thumb/2",
             ),
             Result(
-                path=f"C:/Courses/os/{query.strip().replace(' ', '-')}-notes.docx",
-                title=f"{query.strip().replace(' ', '-')}-notes.docx",
+                path=f"C:/Courses/os/{notes}",
+                title=notes,
                 score=0.55,
                 kind=ResultKind.FILE,
             ),
         ]
-        return results[:limit]
+        return [r for r in results if in_scope(r.path, scope)][:limit]
 
     def status(self) -> Status:
         return Status(
@@ -91,4 +99,6 @@ class MockBackend:
         return placeholder_png() if thumb_id > 0 else None
 
     def resolve_file(self, path: str) -> Path | None:
-        return None  # the mock's documents are made up and do not exist on disk
+        if self._pdf and path == self._pdf.as_posix() and self._pdf.is_file():
+            return self._pdf
+        return None  # otherwise the mock's documents are made up and not on disk
