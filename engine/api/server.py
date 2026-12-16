@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from engine.api.backend import Backend
 from engine.api.mock import MockBackend
@@ -100,19 +101,37 @@ def make_server(backend: Backend, port: int = DEFAULT_PORT) -> ThreadingHTTPServ
     return server
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="InstaFind local engine API")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--mock", action="store_true", help="serve canned results (the default)")
+    parser.add_argument("--mock", action="store_true", help="serve canned results, no models")
+    parser.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data")
+    parser.add_argument("--models-dir", type=Path, default=REPO_ROOT / "models")
     args = parser.parse_args(argv)
-    server = make_server(MockBackend(), args.port)
-    print(f"InstaFind engine API (mock) on http://{HOST}:{server.server_address[1]}", flush=True)
+
+    if args.mock:
+        backend: Backend = MockBackend()
+    else:
+        from engine.api.real import open_engine
+
+        try:
+            backend = open_engine(args.data_dir, args.models_dir)
+        except FileNotFoundError as exc:
+            raise SystemExit(f"{exc}\n(or start with --mock)") from None
+    server = make_server(backend, args.port)
+    kind = "mock" if args.mock else f"index in {args.data_dir}"
+    print(f"InstaFind engine API ({kind}) on http://{HOST}:{server.server_address[1]}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        if hasattr(backend, "close"):
+            backend.close()
 
 
 if __name__ == "__main__":
