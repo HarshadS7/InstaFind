@@ -117,7 +117,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.mock:
-        backend: Backend = MockBackend()
+        demo = args.data_dir / "demo" / "operating-systems.pdf"  # made by scripts/seed_demo.py
+        backend: Backend = MockBackend(demo if demo.is_file() else None)
     else:
         from engine.api.real import open_engine
 

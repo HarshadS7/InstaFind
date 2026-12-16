@@ -149,3 +149,18 @@ def test_rejects_foreign_host_header(api):
     assert resp.status == 403
     resp, _ = api("GET", "/status", headers={"Host": "localhost:8765"})
     assert resp.status == 200
+
+
+def test_mock_with_a_real_pdf_serves_it_and_honours_scope(tmp_path):
+    from engine.api.mock import MockBackend
+    from engine.contracts import ResultKind, Scope
+
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    mock = MockBackend(pdf)
+
+    results = mock.search("deadlock", Scope(paths=(pdf.as_posix(),)), 10)
+    assert [r.kind for r in results] == [ResultKind.TEXT, ResultKind.FIGURE]
+    assert {r.path for r in results} == {pdf.as_posix()}
+    assert mock.resolve_file(pdf.as_posix()) == pdf
+    assert mock.resolve_file("C:/elsewhere.pdf") is None
