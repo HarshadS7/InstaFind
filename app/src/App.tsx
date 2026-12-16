@@ -2,14 +2,16 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPdf } from "./api/client";
 import type { Result } from "./api/types";
+import { PdfViewer } from "./components/PdfViewer";
 import { listHeight, ResultList } from "./components/ResultList";
 import { useSearch } from "./hooks/useSearch";
-import { hideBar, initShell, resizeBar } from "./shell";
+import { hideBar, initShell, resizeBar, resizeForViewer } from "./shell";
 import "./App.css";
 
 export default function App() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
+  const [viewing, setViewing] = useState<Result | null>(null);
   const { results, tookMs, error } = useSearch(query);
 
   const message = error
@@ -33,13 +35,17 @@ export default function App() {
 
   const height = listHeight(results.length, message !== null);
   useEffect(() => {
-    void resizeBar(height);
-  }, [height]);
+    if (viewing) void resizeForViewer();
+    else void resizeBar(height);
+  }, [height, viewing]);
 
   const open = (result: Result) => {
-    // The pdf.js viewer lands next; for now tell the engine which PDF the user picked.
-    if (result.path.toLowerCase().endsWith(".pdf")) void openPdf(result.path).catch(() => {});
+    if (!result.path.toLowerCase().endsWith(".pdf")) return; // other file types open later
+    void openPdf(result.path).catch(() => {}); // ask the engine to index this PDF deeply
+    setViewing(result);
   };
+
+  if (viewing) return <PdfViewer result={viewing} onClose={() => setViewing(null)} />;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const last = results.length - 1;

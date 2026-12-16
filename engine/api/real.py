@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from engine.api.backend import Settings, Status, TierProgress
-from engine.contracts import Result, Scope
+from engine.api.highlight import highlight_words, query_highlight_terms
+from engine.contracts import Result, ResultKind, Scope
 from engine.models.base import TextEmbedder
 from engine.search.searcher import Searcher
 from engine.store.db import Store
@@ -39,7 +40,20 @@ class RealBackend:
 
     def search(self, query: str, scope: Scope | None, limit: int) -> list[Result]:
         with self._lock:
-            return self.searcher.search(query, scope, limit)
+            results = self.searcher.search(query, scope, limit)
+            terms = query_highlight_terms(query)
+            return [self._with_highlight(r, terms) for r in results]
+
+    def _with_highlight(self, result: Result, terms: list[str]) -> Result:
+        """Add word boxes to a text hit. Needs the lock held. Pages indexed without word
+        boxes (no reader yet, or scanned pages) simply get no highlight."""
+        if result.kind != ResultKind.TEXT or result.page is None:
+            return result
+        layout = self.store.page_layout(result.path, result.page)
+        if layout is None:
+            return result
+        words, page_size = layout
+        return replace(result, highlight=highlight_words(words, terms, page_size))
 
     def status(self) -> Status:
         with self._lock:

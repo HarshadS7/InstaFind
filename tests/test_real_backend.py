@@ -87,3 +87,37 @@ def test_missing_model_gives_a_clear_error(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="fetch_models"):
         open_engine(tmp_path / "data", tmp_path / "models")
+
+
+def test_text_results_carry_word_boxes_when_the_page_has_them(tmp_path):
+    from engine.contracts import PageRecord, Word
+
+    store = Store()
+    embedder = HashingEmbedder(64)
+    vectors = VectorIndex(dim=64)
+    path = "C:/books/os.pdf"
+    page = PageRecord(
+        path,
+        7,
+        "A deadlock needs a cycle of waiting processes.",
+        (600.0, 800.0),
+        words=(
+            Word("A", (10.0, 10.0, 20.0, 22.0)),
+            Word("deadlock", (30.0, 10.0, 100.0, 22.0)),
+            Word("needs", (110.0, 10.0, 150.0, 22.0)),
+            Word("processes.", (160.0, 10.0, 230.0, 22.0)),
+        ),
+    )
+    Indexer(store, vectors, embedder).index_pages(make_file(path), [page])
+    backend = RealBackend(store, vectors, embedder)
+
+    hit = backend.search("deadlock processes", None, 5)[0]
+    assert hit.highlight is not None
+    assert hit.highlight.page_size == (600.0, 800.0)
+    assert hit.highlight.boxes == ((30.0, 10.0, 100.0, 22.0), (160.0, 10.0, 230.0, 22.0))
+
+
+def test_pages_without_word_boxes_get_no_highlight(backend):
+    hit = backend.search("deadlock", None, 5)[0]
+    assert hit.page == 212
+    assert hit.highlight is None
