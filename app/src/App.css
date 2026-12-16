@@ -142,3 +142,80 @@ html, body, #root { margin: 0; height: 100%; }
   mix-blend-mode: normal;
   border-radius: 4px;
 }
+
+.gear {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  opacity: 0.55;
+  cursor: pointer;
+}
+.gear:hover { opacity: 1; }
+.info { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ext {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.panel { display: flex; flex-direction: column; height: 100%; }
+.panel-body { flex: 1; overflow: auto; padding: 8px 28px 16px; font-size: 14px; line-height: 1.5; }
+.panel h2 { margin: 18px 0 8px; font-size: 22px; }
+.panel h3 { margin: 20px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
+.panel p { margin: 6px 0; }
+.panel .hint { opacity: 0.6; }
+.panel .error { color: #d33; }
+.panel kbd {
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 13px;
+}
+.panel button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.panel button:disabled { opacity: 0.4; cursor: default; }
+.panel button.primary { background: Highlight; border-color: Highlight; color: HighlightText; }
+.panel button.link { border: 0; opacity: 0.6; padding: 0; }
+.panel .back { border: 0; font-size: 18px; height: auto; padding: 0 4px; }
+.folder-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.folder-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+}
+.folder-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-list button { border: 0 !important; padding: 0 6px !important; font-size: 16px !important; }
+.check { display: flex; align-items: center; gap: 8px; }
+.panel-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 28px;
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+}
+.spacer { flex: 1; }
+.dots { display: flex; gap: 6px; margin-top: 14px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, CanvasText 20%, transparent); }
+.dot.on { background: Highlight; }
+.panel .viewer-meta { margin-left: auto; }

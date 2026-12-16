@@ -6,6 +6,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { fileUrl } from "../api/client";
 import type { Result } from "../api/types";
 import { useSearch } from "../hooks/useSearch";
+import { openExternally } from "../shell";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -207,6 +208,13 @@ export function PdfViewer({ result, query, onClose }: Props) {
         <span className="viewer-meta">
           {pageCount > 0 ? `page ${pageNo} / ${pageCount}` : ""}
         </span>
+        <button
+          className="ext"
+          onClick={() => void openExternally(result.path).catch(() => {})}
+          title="Open in your default PDF app"
+        >
+          Open in app
+        </button>
       </div>
       <div className="viewer-body">
         {load.state === "error" && <div className="message">{load.message}</div>}

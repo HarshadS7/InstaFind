@@ -2,17 +2,39 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPdf } from "./api/client";
 import type { Result } from "./api/types";
+import { Onboarding } from "./components/Onboarding";
 import { PdfViewer } from "./components/PdfViewer";
 import { listHeight, ResultList } from "./components/ResultList";
+import { Settings } from "./components/Settings";
+import { useEngineStatus } from "./hooks/useEngineStatus";
 import { useSearch } from "./hooks/useSearch";
-import { hideBar, initShell, resizeBar, resizeForViewer } from "./shell";
+import { statusText } from "./lib/format";
+import { getPref, setPref } from "./lib/prefs";
+import {
+  autoHideSuspended,
+  hideBar,
+  initShell,
+  openExternally,
+  resizeBar,
+  resizeForPanel,
+  resizeForViewer,
+  setTrayPaused,
+  setTrayStatus,
+  shellEvents,
+  showBar,
+} from "./shell";
 import "./App.css";
+
+type Panel = "settings" | "onboarding" | null;
 
 export default function App() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const [viewing, setViewing] = useState<Result | null>(null);
+  const [panel, setPanel] = useState<Panel>(getPref("onboarded") ? null : "onboarding");
   const { results, tookMs, error } = useSearch(query);
+  const engine = useEngineStatus();
+  const status = statusText(engine.status, engine.settings, engine.online);
 
   const message = error
     ? error === "engine not reachable"
@@ -23,29 +45,71 @@ export default function App() {
       : null;
 
   useEffect(() => {
-    void initShell();
-    // Dismiss the bar when it loses focus, like Spotlight.
-    const unlisten = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (!focused) void hideBar();
+    void initShell().then(() => {
+      if (!getPref("onboarded")) void showBar(); // first run: greet the user
     });
-    return () => void unlisten.then((fn) => fn());
+    // Dismiss the bar when it loses focus, like Spotlight. A native dialog also steals focus.
+    const unlisten = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+      if (!focused && !autoHideSuspended()) void hideBar();
+    });
+    const openSettings = () => {
+      setViewing(null);
+      setPanel("settings");
+    };
+    shellEvents.addEventListener("settings", openSettings);
+    return () => {
+      void unlisten.then((fn) => fn());
+      shellEvents.removeEventListener("settings", openSettings);
+    };
   }, []);
 
   useEffect(() => setSelected(0), [results]);
 
+  // Keep the tray in step with the engine.
+  useEffect(() => setTrayStatus(status), [status]);
+  useEffect(() => setTrayPaused(engine.settings?.paused ?? false), [engine.settings?.paused]);
+
   const height = listHeight(results.length, message !== null);
   useEffect(() => {
-    if (viewing) void resizeForViewer();
+    if (panel) void resizeForPanel();
+    else if (viewing) void resizeForViewer();
     else void resizeBar(height);
-  }, [height, viewing]);
+  }, [height, viewing, panel]);
 
   const open = (result: Result) => {
-    if (!result.path.toLowerCase().endsWith(".pdf")) return; // other file types open later
+    const isPdf = result.path.toLowerCase().endsWith(".pdf");
+    if (!isPdf || getPref("externalPdf")) {
+      void openExternally(result.path).catch(() => {});
+      void hideBar();
+      return;
+    }
     void openPdf(result.path).catch(() => {}); // ask the engine to index this PDF deeply
     setViewing(result);
   };
 
-  if (viewing) return <PdfViewer result={viewing} query={query} onClose={() => setViewing(null)} />;
+  const finishOnboarding = () => {
+    setPref("onboarded", true);
+    setPanel(null);
+    void hideBar();
+  };
+
+  if (panel === "onboarding") {
+    return <Onboarding settings={engine.settings} refresh={engine.refresh} onDone={finishOnboarding} />;
+  }
+  if (panel === "settings") {
+    return (
+      <Settings
+        settings={engine.settings}
+        status={status}
+        refresh={engine.refresh}
+        onClose={() => setPanel(null)}
+        onShowWelcome={() => setPanel("onboarding")}
+      />
+    );
+  }
+  if (viewing) {
+    return <PdfViewer result={viewing} query={query} onClose={() => setViewing(null)} />;
+  }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const last = results.length - 1;
@@ -60,6 +124,9 @@ export default function App() {
     } else if (e.key === "Escape") {
       setQuery("");
       void hideBar();
+    } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+      e.preventDefault();
+      setPanel("settings");
     }
   };
 
@@ -75,11 +142,12 @@ export default function App() {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        {tookMs !== null && (
-          <span className="info">
-            {results.length} results · {tookMs} ms
-          </span>
-        )}
+        <span className="info" title={status}>
+          {tookMs !== null && query.trim() ? `${results.length} results · ${tookMs} ms` : status}
+        </span>
+        <button className="gear" onClick={() => setPanel("settings")} title="Settings (⌘,)">
+          ⚙
+        </button>
       </div>
       <ResultList
         results={results}
