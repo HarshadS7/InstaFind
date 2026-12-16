@@ -9,7 +9,7 @@ _STRIP = re.compile(r"^\W+|\W+$")
 _MIN_PREFIX = 4  # "processes" matches "process", "waiting" matches "wait"
 
 
-def _matches(word: str, term: str) -> bool:
+def matches_term(word: str, term: str) -> bool:
     word = _STRIP.sub("", word.lower())
     if word == term:
         return True
@@ -24,7 +24,7 @@ def _term_hits(words: list[str], terms: list[str]) -> list[tuple[int, ...]]:
     for word in words:
         hit = cache.get(word)
         if hit is None:
-            hit = cache[word] = tuple(i for i, t in enumerate(terms) if _matches(word, t))
+            hit = cache[word] = tuple(i for i, t in enumerate(terms) if matches_term(word, t))
         out.append(hit)
     return out
 

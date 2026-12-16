@@ -17,6 +17,15 @@ export const BAR_HEIGHT = 72;
 export const resizeBar = (listHeight: number): Promise<void> =>
   win.setSize(new LogicalSize(BAR_WIDTH, BAR_HEIGHT + listHeight));
 
+export const VIEWER_WIDTH = 860;
+
+/** Large window for reading a page: tall, but never taller than the screen. */
+export async function resizeForViewer(): Promise<void> {
+  const height = Math.min(1000, window.screen.availHeight - 80);
+  await win.setSize(new LogicalSize(VIEWER_WIDTH, height));
+  await win.center();
+}
+
 export async function showBar(): Promise<void> {
   await win.center();
   await win.show();

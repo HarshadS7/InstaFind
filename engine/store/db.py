@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from engine.contracts import FileRecord, PageRecord
+from engine.contracts import FileRecord, PageRecord, Word
 
 SCHEMA_VERSION = 1
 
@@ -232,6 +232,20 @@ class Store:
             page_ids,
         )
         return {r[0]: PageRow(*r) for r in rows}
+
+    def page_layout(self, path: str, page_no: int) -> tuple[list[Word], tuple[float, float]] | None:
+        """Word boxes and page size of one page, or None if the page isn't indexed."""
+        row = self.conn.execute(
+            """
+            SELECT p.words, p.width, p.height FROM pages p JOIN files f ON f.id = p.file_id
+            WHERE f.path = ? AND p.page_no = ?
+            """,
+            (path, page_no),
+        ).fetchone()
+        if row is None:
+            return None
+        words = [Word(w[0], (w[1], w[2], w[3], w[4])) for w in json.loads(row[0])]
+        return words, (row[1], row[2])
 
     # ---------- keyword search ----------
 
