@@ -1,16 +1,32 @@
+/* Colours follow the system light/dark scheme. */
 :root {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light dark;
 }
 html, body, #root { margin: 0; height: 100%; }
-.search {
-  box-sizing: border-box;
-  width: 100%;
+.bar {
+  display: flex;
+  align-items: center;
   height: 72px;
   padding: 0 24px;
+  gap: 16px;
+  box-sizing: border-box;
+  background: Canvas;
+  color: CanvasText;
+}
+.search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
   border: 0;
   outline: 0;
   font-size: 22px;
-  background: Canvas;
-  color: CanvasText;
+  background: transparent;
+  color: inherit;
+}
+.info {
+  flex: none;
+  font-size: 13px;
+  opacity: 0.6;
 }
