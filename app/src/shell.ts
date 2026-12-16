@@ -2,13 +2,20 @@
 import { defaultWindowIcon } from "@tauri-apps/api/app";
 import { Menu } from "@tauri-apps/api/menu";
 import { TrayIcon } from "@tauri-apps/api/tray";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { isRegistered, register } from "@tauri-apps/plugin-global-shortcut";
 import { exit } from "@tauri-apps/plugin-process";
 
 export const HOTKEY = "Alt+Shift+Space";
 
 const win = getCurrentWindow();
+
+export const BAR_WIDTH = 680;
+export const BAR_HEIGHT = 72;
+
+/** Grow or shrink the pop-up to fit the results shown under the search bar. */
+export const resizeBar = (listHeight: number): Promise<void> =>
+  win.setSize(new LogicalSize(BAR_WIDTH, BAR_HEIGHT + listHeight));
 
 export async function showBar(): Promise<void> {
   await win.center();

@@ -1,0 +1,118 @@
+"""Backend that serves the real index: A's `Searcher` over the SQLite store and vector index."""
+
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import asdict
+from pathlib import Path
+
+from engine.api.backend import Settings, Status, TierProgress
+from engine.contracts import Result, Scope
+from engine.models.base import TextEmbedder
+from engine.search.searcher import Searcher
+from engine.store.db import Store
+from engine.store.vectors import VectorIndex
+
+TEXT_MODEL = "bge-small-en-v1.5"
+
+
+class RealBackend:
+    """The HTTP server is threaded but the store and vector index are single-writer, so every
+    call takes one lock. Searches take milliseconds, so this is not a bottleneck."""
+
+    def __init__(
+        self,
+        store: Store,
+        vectors: VectorIndex,
+        embedder: TextEmbedder,
+        settings_path: Path | None = None,
+        searcher: Searcher | None = None,
+    ) -> None:
+        self.store = store
+        self.vectors = vectors
+        self.embedder = embedder
+        self.searcher = searcher or Searcher(store, vectors, embedder)
+        self._settings_path = settings_path
+        self._settings = self._load_settings()
+        self._lock = threading.Lock()
+
+    def search(self, query: str, scope: Scope | None, limit: int) -> list[Result]:
+        with self._lock:
+            return self.searcher.search(query, scope, limit)
+
+    def status(self) -> Status:
+        with self._lock:
+            counts = self.store.counts()
+            embedded = len(self.vectors)
+        return Status(
+            files=counts["files"],
+            pages=counts["pages"],
+            tiers=(
+                TierProgress("files", counts["files"], counts["files"]),
+                TierProgress("text", counts["indexed_files"], counts["files"]),
+                TierProgress("meaning", embedded, counts["chunks"]),
+            ),
+        )
+
+    def get_settings(self) -> Settings:
+        with self._lock:
+            return Settings(list(self._settings.folders), self._settings.paused)
+
+    def set_settings(self, settings: Settings) -> Settings:
+        with self._lock:
+            self._settings = Settings(list(settings.folders), settings.paused)
+            self._save_settings()
+            return Settings(list(self._settings.folders), self._settings.paused)
+
+    def open_pdf(self, path: str) -> None:
+        """Accepted but not acted on yet: query-time deep indexing arrives with the scheduler."""
+
+    def thumbnail(self, thumb_id: int) -> bytes | None:
+        return None  # no thumbnail cache yet; results carry `thumbnail: null`
+
+    def save(self) -> None:
+        with self._lock:
+            self.store.conn.commit()
+            self.vectors.save()
+
+    def close(self) -> None:
+        self.save()
+        self.store.close()
+
+    def _load_settings(self) -> Settings:
+        if self._settings_path is None or not self._settings_path.exists():
+            return Settings()
+        try:
+            raw = json.loads(self._settings_path.read_text(encoding="utf-8"))
+            folders = [f for f in raw.get("folders", []) if isinstance(f, str)]
+            return Settings(folders, bool(raw.get("paused", False)))
+        except (OSError, ValueError, AttributeError):
+            return Settings()  # unreadable settings fall back to defaults
+
+    def _save_settings(self) -> None:
+        if self._settings_path is None:
+            return
+        self._settings_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._settings_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self._settings)), encoding="utf-8")
+        tmp.replace(self._settings_path)
+
+
+def open_engine(data_dir: Path, models_dir: Path) -> RealBackend:
+    """Open (or create) the index in `data_dir` and load the text model from `models_dir`."""
+    from engine.models.onnx_text import OnnxTextEmbedder  # heavy import, only for real runs
+
+    model_dir = models_dir / TEXT_MODEL
+    if not model_dir.exists():
+        raise FileNotFoundError(
+            f"Model not found at {model_dir}. Run: uv run python scripts/fetch_models.py"
+        )
+    data_dir.mkdir(parents=True, exist_ok=True)
+    embedder = OnnxTextEmbedder(model_dir)
+    return RealBackend(
+        Store(data_dir / "instafind.sqlite"),
+        VectorIndex(embedder.dim, data_dir / "vectors.usearch"),
+        embedder,
+        settings_path=data_dir / "settings.json",
+    )
