@@ -154,6 +154,7 @@ The engine binds to 127.0.0.1 only.
 | `GET /settings` / `POST /settings` | Folders, pause flag |
 | `POST /open-pdf` | Prioritise deep indexing of a PDF the user just opened |
 | `GET /thumb/{id}` | Page thumbnail PNG |
+| `GET /file?path=` | Bytes of an indexed file, with HTTP `Range` support, for the pdf.js viewer. Only files in the index are served |
 
 **4.5 Benchmark format** (bench ↔ everyone)
 
