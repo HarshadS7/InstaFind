@@ -1,0 +1,47 @@
+import type { SearchRequest, SearchResponse, Settings, Status } from "./types";
+
+export const ENGINE_URL = "http://127.0.0.1:8765";
+
+export class EngineError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(ENGINE_URL + path, {
+      ...init,
+      signal,
+      headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new EngineError("engine not reachable", null);
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new EngineError(body?.error ?? response.statusText, response.status);
+  return body as T;
+}
+
+const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+export const search = (req: SearchRequest, signal?: AbortSignal) =>
+  request<SearchResponse>("/search", post(req), signal);
+
+export const getStatus = () => request<Status>("/status");
+
+export const getSettings = () => request<Settings>("/settings");
+
+export const saveSettings = (settings: Partial<Settings>) =>
+  request<Settings>("/settings", post(settings));
+
+export const openPdf = (path: string) =>
+  request<{ queued: boolean }>("/open-pdf", post({ path }));
+
+/** Absolute URL for a result's `thumbnail` path. */
+export const thumbUrl = (thumbnail: string) => ENGINE_URL + thumbnail;
