@@ -45,3 +45,6 @@ export const openPdf = (path: string) =>
 
 /** Absolute URL for a result's `thumbnail` path. */
 export const thumbUrl = (thumbnail: string) => ENGINE_URL + thumbnail;
+
+/** URL the pdf.js viewer loads a result's file from. The engine serves indexed files only. */
+export const fileUrl = (path: string) => `${ENGINE_URL}/file?path=${encodeURIComponent(path)}`;

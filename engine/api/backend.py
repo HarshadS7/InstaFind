@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 from engine.contracts import Result, Scope
@@ -42,3 +43,6 @@ class Backend(Protocol):
 
     def thumbnail(self, thumb_id: int) -> bytes | None:
         """PNG bytes for a page thumbnail, or None if unknown."""
+
+    def resolve_file(self, path: str) -> Path | None:
+        """The file on disk for an indexed path, or None. Only indexed files may be served."""

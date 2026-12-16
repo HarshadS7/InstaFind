@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 import zlib
+from pathlib import Path
 
 from engine.api.backend import Settings, Status, TierProgress
 from engine.contracts import Highlight, Result, ResultKind, Scope
@@ -88,3 +89,6 @@ class MockBackend:
 
     def thumbnail(self, thumb_id: int) -> bytes | None:
         return placeholder_png() if thumb_id > 0 else None
+
+    def resolve_file(self, path: str) -> Path | None:
+        return None  # the mock's documents are made up and do not exist on disk

@@ -71,6 +71,12 @@ class RealBackend:
     def thumbnail(self, thumb_id: int) -> bytes | None:
         return None  # no thumbnail cache yet; results carry `thumbnail: null`
 
+    def resolve_file(self, path: str) -> Path | None:
+        """Only files already in the index may be served, so the API can't read arbitrary paths."""
+        with self._lock:
+            row = self.store.get_file(path)
+        return Path(row.path) if row else None
+
     def save(self) -> None:
         with self._lock:
             self.store.conn.commit()
