@@ -200,3 +200,13 @@ def test_worker_thread_drains_queue_and_stops(sched, store, tmp_path):
     sched.stop()
     assert sched.stats["text"] == 5 and sched.stats["embed"] == 5
     assert len(sched.indexer.vectors) == 10
+
+
+def test_already_read_pages_embed_without_a_reader(store, power):
+    indexer = Indexer(store, VectorIndex(dim=64), HashingEmbedder(64))
+    sched = Scheduler(indexer, {}, power)
+    f = make_file("C:/d/seeded.pdf")
+    indexer.index_pages(f, [make_page(f.path, 1, "seeded text")], embed=False)
+    sched.sync("C:/d", [f])
+    sched.run_pending()
+    assert not indexer.needs_embedding(f.path)

@@ -188,9 +188,8 @@ class Scheduler:
 
     def _consider(self, file: FileRecord, priority: Priority) -> None:
         self.indexer.add_file(file)  # tier 0 right away: cheap, makes the name searchable
-        if file.ext.lower() not in self.readers or self._failed.get(file.path) == file.mtime:
-            return
-        if self.indexer.needs_indexing(file):
+        readable = file.ext.lower() in self.readers and self._failed.get(file.path) != file.mtime
+        if readable and self.indexer.needs_indexing(file):
             self._enqueue(Job(JobKind.TEXT, file.path, file), priority)
         elif self.indexer.needs_embedding(file.path):
             self._enqueue(Job(JobKind.EMBED, file.path), self._embed_priority(file.path, priority))
