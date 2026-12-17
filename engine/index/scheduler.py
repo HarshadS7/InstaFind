@@ -1,0 +1,301 @@
+"""Background indexing: what to index next, and when (docs/plan.md, Phase 3).
+
+Work comes in from the folder scanner (`sync`, `handle`), from the app (`open_pdf`, folder
+changes) and from searches (`boost`). One worker thread runs it in priority order:
+
+  OPENED      the PDF the user just opened, and removals of deleted files
+  SEARCHED    files that showed up in search results but aren't embedded yet
+  NORMAL      reading new or changed files (tier 1, keyword index), newest first
+  BACKGROUND  embedding everything else (tier 2), only when plugged in or the user is idle
+
+Pausing stops everything except OPENED work. Embedding runs a few pages per step, so a newly
+opened PDF never waits behind a whole book.
+"""
+
+from __future__ import annotations
+
+import heapq
+import itertools
+import logging
+import os
+import threading
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from enum import IntEnum
+
+from engine.contracts import FileRecord, PageRecord, ScanEvent, ScanEventKind
+from engine.index.indexer import Indexer
+from engine.index.power import Conditions, heavy_work_allowed, system_conditions
+
+log = logging.getLogger(__name__)
+
+ReadPages = Callable[[str], Iterable[PageRecord]]
+"""A reader (contract 4.1): file path -> its pages."""
+
+
+class Priority(IntEnum):
+    OPENED = 0
+    SEARCHED = 1
+    NORMAL = 2
+    BACKGROUND = 3
+
+
+class JobKind(IntEnum):
+    REMOVE = 0
+    TEXT = 1
+    EMBED = 2
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    kind: JobKind
+    path: str
+    file: FileRecord | None = None  # set for TEXT jobs
+
+    @property
+    def key(self) -> tuple[JobKind, str]:
+        return self.kind, self.path
+
+
+def file_record(path: str) -> FileRecord | None:
+    """Stat a file into a FileRecord, or None if it no longer exists."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    name = os.path.basename(path)
+    ext = os.path.splitext(name)[1].lstrip(".").lower()
+    return FileRecord(path, name, ext, st.st_size, st.st_mtime, os.path.dirname(path))
+
+
+class Scheduler:
+    def __init__(
+        self,
+        indexer: Indexer,
+        readers: Mapping[str, ReadPages],
+        conditions: Conditions | None = None,
+        *,
+        idle_after: float = 120.0,
+        poll_seconds: float = 15.0,
+        embed_batch_pages: int = 16,
+        maintain_every: int = 200,
+    ) -> None:
+        """`readers` maps a lower-case extension ("pdf") to the reader for it."""
+        self.indexer = indexer
+        self.readers = {ext.lower().lstrip("."): read for ext, read in readers.items()}
+        self.conditions = conditions or system_conditions()
+        self.idle_after = idle_after
+        self.poll_seconds = poll_seconds
+        self.embed_batch_pages = embed_batch_pages
+        self.maintain_every = maintain_every
+        self.stats: Counter[str] = Counter()
+
+        self._cv = threading.Condition()
+        # Heap entries point at `_jobs`; an entry whose priority no longer matches is stale.
+        self._heap: list[tuple[int, int, float, int, tuple[JobKind, str]]] = []
+        self._jobs: dict[tuple[JobKind, str], tuple[Priority, Job]] = {}
+        self._seq = itertools.count()
+        self._opened: set[str] = set()
+        self._failed: dict[str, float] = {}  # path -> mtime its reader failed on
+        self._paused = False
+        self._stopping = False
+        self._thread: threading.Thread | None = None
+        self._since_maintain = 0
+
+    # ---------- feeding work ----------
+
+    def sync(self, folder: str, files: Iterable[FileRecord]) -> None:
+        """A full scan of `folder`: queue new or changed files, remove vanished ones."""
+        seen = set()
+        for file in files:
+            seen.add(file.path)
+            self._consider(file, Priority.NORMAL)
+        self._remove_all(p for p in self._known_under(folder) if p not in seen)
+
+    def drop_folder(self, folder: str) -> None:
+        """The user stopped indexing `folder`: forget everything in it."""
+        self._remove_all(self._known_under(folder))
+
+    def handle(self, event: ScanEvent) -> None:
+        """One change reported by the file watcher (contract 4.2)."""
+        if event.kind == ScanEventKind.MOVED and event.old_path:
+            self._remove_all([event.old_path])
+        file = None if event.kind == ScanEventKind.DELETED else file_record(event.path)
+        if file is None:
+            self._remove_all([event.path])
+        else:
+            self._consider(file, Priority.NORMAL)
+
+    def open_pdf(self, path: str) -> None:
+        """The user opened this file: read and embed it ahead of everything else."""
+        file = file_record(path)
+        if file is not None:
+            with self._cv:
+                self._opened.add(path)
+            self._consider(file, Priority.OPENED)
+
+    def boost(self, paths: Iterable[str]) -> None:
+        """Files that just appeared in results: embed them soon so meaning search finds them."""
+        for path in dict.fromkeys(paths):
+            if self.indexer.needs_embedding(path):
+                self._enqueue(Job(JobKind.EMBED, path), Priority.SEARCHED)
+
+    # ---------- control ----------
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def set_paused(self, paused: bool) -> None:
+        with self._cv:
+            self._paused = paused
+            self._cv.notify_all()
+
+    def pending(self) -> int:
+        with self._cv:
+            return len(self._jobs)
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._stopping = False
+            self._thread = threading.Thread(target=self._loop, name="indexer", daemon=True)
+            self._thread.start()
+
+    def stop(self, timeout: float = 30.0) -> None:
+        """Finish the current step, then save the index."""
+        with self._cv:
+            self._stopping = True
+            self._cv.notify_all()
+        if self._thread is not None:
+            self._thread.join(timeout)
+            self._thread = None
+        self.indexer.maintain()
+
+    def run_pending(self, max_steps: int | None = None) -> int:
+        """Run allowed jobs on the calling thread until none are left. Returns steps run."""
+        steps = 0
+        while max_steps is None or steps < max_steps:
+            with self._cv:
+                taken = self._take()
+            if taken is None:
+                break
+            self._run(*taken)
+            steps += 1
+        return steps
+
+    # ---------- queue ----------
+
+    def _consider(self, file: FileRecord, priority: Priority) -> None:
+        self.indexer.add_file(file)  # tier 0 right away: cheap, makes the name searchable
+        if file.ext.lower() not in self.readers or self._failed.get(file.path) == file.mtime:
+            return
+        if self.indexer.needs_indexing(file):
+            self._enqueue(Job(JobKind.TEXT, file.path, file), priority)
+        elif self.indexer.needs_embedding(file.path):
+            self._enqueue(Job(JobKind.EMBED, file.path), self._embed_priority(file.path, priority))
+
+    def _embed_priority(self, path: str, asked: Priority) -> Priority:
+        """Opened files embed first; reading a file never makes embedding it urgent."""
+        if path in self._opened:
+            return Priority.OPENED
+        return asked if asked <= Priority.SEARCHED else Priority.BACKGROUND
+
+    def _known_under(self, folder: str) -> list[str]:
+        with self.indexer.lock:
+            return self.indexer.store.paths_under(folder)
+
+    def _remove_all(self, paths: Iterable[str]) -> None:
+        """Queue removals, and cancel queued reads and embeds of those paths."""
+        for path in paths:
+            with self._cv:
+                self._jobs.pop((JobKind.TEXT, path), None)  # heap entries go stale
+                self._jobs.pop((JobKind.EMBED, path), None)
+                self._opened.discard(path)
+            self._enqueue(Job(JobKind.REMOVE, path), Priority.OPENED)
+
+    def _enqueue(self, job: Job, priority: Priority) -> None:
+        """Queue `job`, or update a queued copy: keep the more urgent priority, newest details."""
+        with self._cv:
+            current = self._jobs.get(job.key)
+            if current is not None and current[0] <= priority:
+                self._jobs[job.key] = (current[0], job)
+                return
+            self._jobs[job.key] = (priority, job)
+            newest_first = -(job.file.mtime if job.file else 0.0)
+            heapq.heappush(self._heap, (priority, job.kind, newest_first, next(self._seq), job.key))
+            self._cv.notify()
+
+    def _allowed(self, priority: Priority) -> bool:
+        if priority == Priority.OPENED:
+            return True
+        if self._paused:
+            return False
+        if priority == Priority.BACKGROUND:
+            return heavy_work_allowed(self.conditions, self.idle_after)
+        return True
+
+    def _take(self) -> tuple[Priority, Job] | None:
+        """Pop the most urgent allowed job. Caller holds `_cv`.
+
+        What's blocked is always a tail of the order (pause blocks everything below OPENED,
+        power blocks only BACKGROUND), so if the head is blocked, everything is.
+        """
+        while self._heap:
+            priority, *_, key = self._heap[0]
+            current = self._jobs.get(key)
+            if current is None or current[0] != priority:
+                heapq.heappop(self._heap)  # stale: taken already, or queued more urgently
+                continue
+            if not self._allowed(current[0]):
+                return None
+            heapq.heappop(self._heap)
+            del self._jobs[key]
+            return current
+        return None
+
+    # ---------- work ----------
+
+    def _run(self, priority: Priority, job: Job) -> None:
+        try:
+            if job.kind == JobKind.REMOVE:
+                self.indexer.remove_file(job.path)
+            elif job.kind == JobKind.TEXT:
+                self._read(job)
+            else:
+                self._embed_step(priority, job)
+            self.stats[job.kind.name.lower()] += 1
+        except Exception:
+            log.exception("indexing %s failed: %s", job.kind.name, job.path)
+            self.stats["failed"] += 1
+            if job.kind == JobKind.TEXT and job.file is not None:
+                self._failed[job.path] = job.file.mtime  # don't retry until the file changes
+        self._since_maintain += 1
+        if self._since_maintain >= self.maintain_every and self._allowed(Priority.BACKGROUND):
+            self._since_maintain = 0
+            self.indexer.maintain()
+
+    def _read(self, job: Job) -> None:
+        assert job.file is not None
+        pages = self.readers[job.file.ext.lower()](job.path)
+        self.indexer.index_pages(job.file, pages, embed=False)
+        self._failed.pop(job.path, None)
+        embed = Job(JobKind.EMBED, job.path)
+        self._enqueue(embed, self._embed_priority(job.path, Priority.BACKGROUND))
+
+    def _embed_step(self, priority: Priority, job: Job) -> None:
+        if self.indexer.embed_next(job.path, self.embed_batch_pages):
+            # More pages wait: requeue, so more urgent work can run in between.
+            self._enqueue(job, self._embed_priority(job.path, priority))
+
+    def _loop(self) -> None:
+        while True:
+            with self._cv:
+                taken = None
+                while not self._stopping and (taken := self._take()) is None:
+                    # Nothing allowed right now: sleep until new work arrives, or re-check
+                    # power and idle state every `poll_seconds`.
+                    self._cv.wait(self.poll_seconds)
+                if self._stopping:
+                    return
+            self._run(*taken)
