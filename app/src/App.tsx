@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPdf } from "./api/client";
+import { restartEngine, useEngineConnection } from "./api/engine";
 import type { Result } from "./api/types";
 import { Onboarding } from "./components/Onboarding";
 import { PdfViewer } from "./components/PdfViewer";
@@ -33,12 +34,23 @@ export default function App() {
   const [viewing, setViewing] = useState<Result | null>(null);
   const [panel, setPanel] = useState<Panel>(getPref("onboarded") ? null : "onboarding");
   const { results, tookMs, error } = useSearch(query);
+  const conn = useEngineConnection();
   const engine = useEngineStatus();
-  const status = statusText(engine.status, engine.settings, engine.online);
+  const status =
+    conn.status === "starting"
+      ? "Starting engine…"
+      : conn.status === "failed"
+        ? "Engine stopped"
+        : statusText(engine.status, engine.settings, engine.online);
 
-  const message = error
+  const message =
+    conn.status === "failed"
+      ? "The search engine stopped. Press Enter to restart it."
+      : error
     ? error === "engine not reachable"
-      ? "Engine not running. Start it with: uv run python -m engine.api"
+      ? conn.status === "external"
+        ? "Engine not running. Start it with: uv run python -m engine.api"
+        : "Engine not reachable"
       : error
     : query.trim() && tookMs !== null
       ? "No results"
@@ -119,6 +131,10 @@ export default function App() {
       const step = e.key === "ArrowDown" ? 1 : -1;
       setSelected((i) => (i + step + last + 1) % (last + 1));
     } else if (e.key === "Enter") {
+      if (conn.status === "failed") {
+        void restartEngine();
+        return;
+      }
       const result = results[selected];
       if (result) open(result);
     } else if (e.key === "Escape") {
@@ -142,7 +158,7 @@ export default function App() {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <span className="info" title={status}>
+        <span className="info" title={conn.status === "failed" ? conn.message : status}>
           {tookMs !== null && query.trim() ? `${results.length} results · ${tookMs} ms` : status}
         </span>
         <button className="gear" onClick={() => setPanel("settings")} title="Settings (⌘,)">

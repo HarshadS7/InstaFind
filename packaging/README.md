@@ -26,7 +26,27 @@ slower and tends to trigger antivirus scans on Windows.
 ## What is not decided or tested
 
 - Windows build, the Tauri bundle around it, and a clean-machine install.
-- How the app starts the engine and picks a port. The app still expects `127.0.0.1:8765`.
 - Size: `onnxruntime` dominates. Options are a smaller build or dropping unused execution providers.
 - C's readers add `pypdfium2`, `rapidocr` and others. Re-measure when they land, and add any hidden
   imports to `engine.spec`.
+
+## How the app runs the engine
+
+`app/src-tauri/src/engine.rs` starts the engine when the app launches:
+
+- Release build: runs `<resources>/engine/instafind-engine`. Bundle it with
+  `pnpm tauri build --config src-tauri/tauri.bundle.conf.json` after `scripts/build_engine.py`.
+- `tauri dev`: starts nothing; run `python -m engine.api` yourself on 8765. To try the real start-up
+  path, set `INSTAFIND_ENGINE=<path to built engine>` (and `INSTAFIND_MODELS=<models dir>`).
+- Port: the engine gets `--port 0`, prints the port it got, and the shell passes it to the webview
+  (`engine_state` command and `engine-state` event).
+- Data: `<app data dir>/` (index), models from `<resources>/models` if present, else `<app data dir>/models`.
+- Shutdown: the shell kills the engine on exit. It also holds the engine's stdin open and the engine
+  quits when that closes, so a crashed app does not leave an engine behind.
+- Logs: `<app log dir>/engine.log` (macOS: `~/Library/Logs/dev.instafind.app/`) holds the engine's
+  output plus start/exit lines; it rotates to `engine.log.1` past 1 MB. If the engine dies the bar
+  says so and Enter restarts it.
+
+Checked on macOS: start on a random port, search works, kill -9 of the engine shows up in the log
+and the state, and kill -9 of the app takes the engine down. Not checked: the bundled release build,
+Windows (the `CREATE_NO_WINDOW` flag is untested), the restart button in the UI.

@@ -1,5 +1,9 @@
 //! Native shell for InstaFind. All behaviour (tray, hotkey, window) lives in `src/shell.ts`;
-//! this file only registers the plugins that TypeScript needs.
+//! this file only registers the plugins that TypeScript needs and starts the engine.
+
+mod engine;
+
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -13,13 +17,25 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
 
+    let engine = engine::Engine::new();
+    let for_exit = engine.clone();
+
     builder
-        .setup(|_app| {
+        .manage(engine)
+        .invoke_handler(tauri::generate_handler![engine::engine_state, engine::restart_engine])
+        .setup(|app| {
+            let engine = app.state::<engine::Engine>();
+            engine.start(app.handle());
             // Menu-bar style app on macOS: no Dock icon, no app switcher entry.
             #[cfg(target_os = "macos")]
-            _app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running InstaFind");
+        .build(tauri::generate_context!())
+        .expect("error while building InstaFind")
+        .run(move |_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                for_exit.stop();
+            }
+        });
 }
