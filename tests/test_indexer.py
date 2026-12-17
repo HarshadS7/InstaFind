@@ -49,3 +49,53 @@ def test_add_file_is_tier_zero_only(indexer, store):
     indexer.add_file(make_file("C:/notes/lasers.pdf"))
     assert store.search_files_fts('"lasers"', 5)
     assert len(indexer.vectors) == 0
+
+
+def test_text_only_then_embed_file(indexer, store):
+    f = make_file("C:/os.pdf")
+    indexer.index_pages(f, [make_page(f.path, 1, "deadlock wait")], embed=False)
+    assert len(indexer.vectors) == 0 and indexer.needs_embedding(f.path)
+    assert indexer.embed_file(f.path) is True
+    assert len(indexer.vectors) == 1 and not indexer.needs_embedding(f.path)
+    assert indexer.embed_file(f.path) is False  # nothing left to do
+
+
+def test_reindex_without_embedding_clears_vectors(indexer):
+    f = make_file("C:/os.pdf")
+    indexer.index_pages(f, [make_page(f.path, 1, "deadlock")])
+    indexer.index_pages(make_file(f.path, mtime=2.0), [make_page(f.path, 1, "new")], embed=False)
+    assert len(indexer.vectors) == 0 and indexer.needs_embedding(f.path)
+
+
+def test_embed_file_skips_when_file_changes_mid_embed(store):
+    f = make_file("C:/os.pdf")
+
+    class Racing(HashingEmbedder):
+        """Re-indexes the file while its old version is being embedded."""
+
+        def embed_documents(self, texts):
+            if self.calls == 0:
+                indexer.index_pages(
+                    make_file(f.path, mtime=2.0), [make_page(f.path, 1, "v2")], embed=False
+                )
+            return super().embed_documents(texts)
+
+    indexer = Indexer(store, VectorIndex(dim=64), Racing(64))
+    indexer.index_pages(f, [make_page(f.path, 1, "v1")], embed=False)
+    assert indexer.embed_file(f.path) is False
+    assert len(indexer.vectors) == 0 and indexer.needs_embedding(f.path)
+
+
+def test_embed_unknown_or_unread_file_is_noop(indexer):
+    assert indexer.embed_file("C:/missing.pdf") is False
+    indexer.add_file(make_file("C:/name_only.pdf"))
+    assert indexer.embed_file("C:/name_only.pdf") is False
+    assert not indexer.needs_embedding("C:/name_only.pdf")
+
+
+def test_maintain_saves_vectors(store, tmp_path):
+    vectors = VectorIndex(dim=64, path=tmp_path / "v.usearch")
+    indexer = Indexer(store, vectors, HashingEmbedder(64))
+    indexer.index_pages(make_file("C:/os.pdf"), [make_page("C:/os.pdf", 1, "deadlock")])
+    indexer.maintain()
+    assert (tmp_path / "v.usearch").exists()
