@@ -14,7 +14,6 @@ from demo_pdf import PAGE_H, PAGE_W, DemoPage, build
 
 from engine.api.real import open_engine
 from engine.contracts import FileRecord, PageRecord
-from engine.index.indexer import Indexer
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -83,7 +82,7 @@ def main() -> None:
     args = parser.parse_args()
 
     engine = open_engine(args.data_dir, args.models_dir)
-    indexer = Indexer(engine.store, engine.vectors, engine.embedder)
+    indexer = engine.scheduler.indexer  # shares the engine's write lock
     pdf_path = args.data_dir / "demo" / "operating-systems.pdf"
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     pdf_bytes, page_words = build(OS_PAGES)

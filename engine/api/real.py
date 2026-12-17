@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
 
 from engine.api.backend import Settings, Status, TierProgress
 from engine.api.highlight import highlight_words, query_highlight_terms
 from engine.contracts import Result, ResultKind, Scope
+from engine.index.indexer import Indexer
+from engine.index.scheduler import ReadPages, Scheduler
 from engine.models.base import TextEmbedder
 from engine.search.searcher import Searcher
 from engine.store.db import Store
@@ -20,7 +23,9 @@ TEXT_MODEL = "bge-small-en-v1.5"
 
 class RealBackend:
     """The HTTP server is threaded but the store and vector index are single-writer, so every
-    call takes one lock. Searches take milliseconds, so this is not a bottleneck."""
+    call takes one lock. Searches take milliseconds, so this is not a bottleneck. With a
+    scheduler, the lock is the indexer's: background writes are short and never overlap a
+    search, and the slow embedding runs outside it."""
 
     def __init__(
         self,
@@ -29,20 +34,27 @@ class RealBackend:
         embedder: TextEmbedder,
         settings_path: Path | None = None,
         searcher: Searcher | None = None,
+        scheduler: Scheduler | None = None,
     ) -> None:
         self.store = store
         self.vectors = vectors
         self.embedder = embedder
         self.searcher = searcher or Searcher(store, vectors, embedder)
+        self.scheduler = scheduler
         self._settings_path = settings_path
         self._settings = self._load_settings()
-        self._lock = threading.Lock()
+        self._lock = scheduler.indexer.lock if scheduler else threading.RLock()
+        if scheduler:
+            scheduler.set_paused(self._settings.paused)
 
     def search(self, query: str, scope: Scope | None, limit: int) -> list[Result]:
         with self._lock:
             results = self.searcher.search(query, scope, limit)
             terms = query_highlight_terms(query)
-            return [self._with_highlight(r, terms) for r in results]
+            results = [self._with_highlight(r, terms) for r in results]
+        if self.scheduler:  # files the user is looking for get embedded first
+            self.scheduler.boost(r.path for r in results)
+        return results
 
     def _with_highlight(self, result: Result, terms: list[str]) -> Result:
         """Add word boxes to a text hit. Needs the lock held. Pages indexed without word
@@ -58,14 +70,13 @@ class RealBackend:
     def status(self) -> Status:
         with self._lock:
             counts = self.store.counts()
-            embedded = len(self.vectors)
         return Status(
             files=counts["files"],
             pages=counts["pages"],
             tiers=(
                 TierProgress("files", counts["files"], counts["files"]),
                 TierProgress("text", counts["indexed_files"], counts["files"]),
-                TierProgress("meaning", embedded, counts["chunks"]),
+                TierProgress("meaning", counts["embedded_pages"], counts["pages"]),
             ),
         )
 
@@ -75,12 +86,21 @@ class RealBackend:
 
     def set_settings(self, settings: Settings) -> Settings:
         with self._lock:
+            dropped = set(self._settings.folders) - set(settings.folders)
             self._settings = Settings(list(settings.folders), settings.paused)
             self._save_settings()
-            return Settings(list(self._settings.folders), self._settings.paused)
+            saved = Settings(list(self._settings.folders), self._settings.paused)
+        if self.scheduler:
+            self.scheduler.set_paused(saved.paused)
+            for folder in dropped:
+                self.scheduler.drop_folder(folder)
+        return saved
 
     def open_pdf(self, path: str) -> None:
-        """Accepted but not acted on yet: query-time deep indexing arrives with the scheduler."""
+        """Read and embed an indexed file ahead of everything else. Unknown paths are ignored,
+        so the API can't be used to pull arbitrary files into the index."""
+        if self.scheduler and self.resolve_file(path) is not None:
+            self.scheduler.open_pdf(path)
 
     def thumbnail(self, thumb_id: int) -> bytes | None:
         return None  # no thumbnail cache yet; results carry `thumbnail: null`
@@ -97,6 +117,8 @@ class RealBackend:
             self.vectors.save()
 
     def close(self) -> None:
+        if self.scheduler:
+            self.scheduler.stop()  # finish the current step before saving
         self.save()
         self.store.close()
 
@@ -119,8 +141,12 @@ class RealBackend:
         tmp.replace(self._settings_path)
 
 
-def open_engine(data_dir: Path, models_dir: Path) -> RealBackend:
-    """Open (or create) the index in `data_dir` and load the text model from `models_dir`."""
+def open_engine(
+    data_dir: Path, models_dir: Path, readers: Mapping[str, ReadPages] | None = None
+) -> RealBackend:
+    """Open (or create) the index in `data_dir`, load the text model from `models_dir` and
+    start background indexing. `readers` maps extensions to readers (contract 4.1); until
+    those land, the scheduler embeds already-read pages and keeps the index tidy."""
     from engine.models.onnx_text import OnnxTextEmbedder  # heavy import, only for real runs
 
     model_dir = models_dir / TEXT_MODEL
@@ -130,9 +156,11 @@ def open_engine(data_dir: Path, models_dir: Path) -> RealBackend:
         )
     data_dir.mkdir(parents=True, exist_ok=True)
     embedder = OnnxTextEmbedder(model_dir)
-    return RealBackend(
-        Store(data_dir / "instafind.sqlite"),
-        VectorIndex(embedder.dim, data_dir / "vectors.usearch"),
-        embedder,
-        settings_path=data_dir / "settings.json",
+    store = Store(data_dir / "instafind.sqlite")
+    vectors = VectorIndex(embedder.dim, data_dir / "vectors.usearch")
+    scheduler = Scheduler(Indexer(store, vectors, embedder), readers or {})
+    backend = RealBackend(
+        store, vectors, embedder, settings_path=data_dir / "settings.json", scheduler=scheduler
     )
+    scheduler.start()
+    return backend

@@ -327,12 +327,13 @@ class Store:
     # ---------- stats ----------
 
     def counts(self) -> dict[str, int]:
-        """Row counts for the status endpoint: files, indexed_files, pages, chunks."""
+        """Row counts for the status endpoint."""
         one = lambda sql: self.conn.execute(sql).fetchone()[0]  # noqa: E731
         return {
             "files": one("SELECT COUNT(*) FROM files"),
             "indexed_files": one("SELECT COUNT(*) FROM files WHERE indexed_mtime IS NOT NULL"),
             "pages": one("SELECT COUNT(*) FROM pages"),
+            "embedded_pages": one("SELECT COUNT(*) FROM pages WHERE embedded = 1"),
             "chunks": one("SELECT COUNT(*) FROM chunks"),
         }
 

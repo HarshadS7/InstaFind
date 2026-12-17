@@ -121,3 +121,79 @@ def test_pages_without_word_boxes_get_no_highlight(backend):
     hit = backend.search("deadlock", None, 5)[0]
     assert hit.page == 212
     assert hit.highlight is None
+
+
+# ---------- with the background scheduler ----------
+
+
+class _Battery:
+    """On battery and in use: background embedding is not allowed."""
+
+    def on_ac_power(self):
+        return False
+
+    def idle_seconds(self):
+        return 0.0
+
+
+@pytest.fixture
+def scheduled(tmp_path):
+    from engine.index.scheduler import Scheduler
+
+    store, embedder = Store(), HashingEmbedder(64)
+    vectors = VectorIndex(dim=64, path=tmp_path / "vectors.usearch")
+    scheduler = Scheduler(Indexer(store, vectors, embedder), {}, _Battery())
+    backend = RealBackend(
+        store, vectors, embedder, settings_path=tmp_path / "settings.json", scheduler=scheduler
+    )
+    pdf = tmp_path / "docs" / "os.pdf"
+    pdf.parent.mkdir()
+    pdf.write_bytes(b"%PDF")
+    path = str(pdf)
+    record = make_file(path)
+    scheduler.indexer.index_pages(
+        record, [make_page(path, 1, "a deadlock is a cycle of waiting processes")], embed=False
+    )
+    return backend, path
+
+
+def test_status_meaning_tier_counts_embedded_pages(scheduled):
+    backend, _ = scheduled
+    tiers = {t.name: (t.done, t.total) for t in backend.status().tiers}
+    assert tiers["meaning"] == (0, 1)
+
+
+def test_search_hits_get_embedded_first_even_on_battery(scheduled):
+    backend, path = scheduled
+    assert backend.search("deadlock", None, 5)[0].path == path
+    backend.scheduler.run_pending()
+    assert not backend.scheduler.indexer.needs_embedding(path)
+
+
+def test_open_pdf_only_accepts_indexed_files(scheduled, tmp_path):
+    backend, path = scheduled
+    stray = tmp_path / "secret.pdf"
+    stray.write_bytes(b"%PDF")
+    backend.open_pdf(str(stray))
+    assert backend.scheduler.pending() == 0 and backend.store.get_file(str(stray)) is None
+    backend.open_pdf(path)
+    backend.scheduler.run_pending()
+    assert not backend.scheduler.indexer.needs_embedding(path)
+
+
+def test_settings_pause_and_dropped_folders_reach_the_scheduler(scheduled):
+    backend, path = scheduled
+    folder = path.rsplit("\\", 1)[0] if "\\" in path else path.rsplit("/", 1)[0]
+    backend.set_settings(Settings([folder], paused=True))
+    assert backend.scheduler.paused
+    backend.set_settings(Settings([], paused=False))
+    assert not backend.scheduler.paused
+    backend.scheduler.run_pending()
+    assert backend.store.get_file(path) is None
+
+
+def test_close_stops_the_scheduler(scheduled):
+    backend, _ = scheduled
+    backend.scheduler.start()
+    backend.close()
+    assert backend.scheduler._thread is None
