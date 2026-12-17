@@ -26,7 +26,7 @@ slower and tends to trigger antivirus scans on Windows.
 ## What is not decided or tested
 
 - Windows build, the Tauri bundle around it, and a clean-machine install.
-- Size: `onnxruntime` dominates. Options are a smaller build or dropping unused execution providers.
+- Size: see the next section. Nothing is stripped beyond the excludes in `engine.spec`.
 - C's readers add `pypdfium2`, `rapidocr` and others. Re-measure when they land, and add any hidden
   imports to `engine.spec`.
 
@@ -61,3 +61,21 @@ button in the UI.
 smoke-test it (`--mock`, `GET /status`), build the NSIS installer, upload it as the
 `instafind-windows` artifact. Triggers: manual run, `v*` tags, and PRs touching packaging, the Tauri
 shell or `engine/api`. It has not run yet; expect to fix a few things on the first run.
+
+## Size budget
+
+`docs/plan.md` §2 sets **installer < 200 MB**. First Windows CI run (2026-12-17): installer **55 MB**,
+engine folder 132 MB on disk, plus the 33 MB model inside the installer. The installer compresses
+the engine to well under half, so we are far inside the budget today.
+
+What dominates the engine folder is `onnxruntime` (about 60%), then `tokenizers` (9 MB) and `numpy`
+(7 MB). None of that can be dropped: they are the search path. The cheap trims left are a few MB
+(`numpy.random`, `onnxruntime` tools) and are not worth the risk of a broken import. Heavier options
+(Nuitka, a custom onnxruntime build with fewer operators) are not justified at this margin.
+
+So the work is to **notice growth**, not to shrink now:
+- `scripts/build_engine.py` prints the largest folders after each build.
+- The Windows workflow prints the installer and engine sizes in the run summary, warns above 150 MB
+  and fails above 200 MB.
+- Re-check when C's readers land (`pypdfium2`, RapidOCR and its models, MobileCLIP2): those are the
+  likely big additions.

@@ -65,12 +65,19 @@ jobs:
         working-directory: app
         run: pnpm tauri build --bundles nsis --config src-tauri/tauri.bundle.conf.json
 
-      - name: Report sizes
+      - name: Report sizes and check the budget
         shell: pwsh
         run: |
-          Get-ChildItem app/src-tauri/target/release/bundle/nsis/*.exe | ForEach-Object {
-            "{0}: {1:N0} MB" -f $_.Name, ($_.Length / 1MB)
-          }
+          # docs/plan.md section 2: installer size must stay under 200 MB.
+          $limit = 200; $warn = 150
+          $installer = Get-ChildItem app/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $mb = [math]::Round($installer.Length / 1MB, 1)
+          $engine = [math]::Round((Get-ChildItem packaging/dist/instafind-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          $summary = "Installer $($installer.Name): $mb MB (budget $limit MB). Engine folder on disk: $engine MB."
+          Write-Host $summary
+          $summary | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          if ($mb -gt $limit) { throw "installer is $mb MB, over the $limit MB budget" }
+          if ($mb -gt $warn) { Write-Host "::warning::installer is $mb MB, above $warn MB (budget $limit MB)" }
 
       - uses: actions/upload-artifact@v4
         with:
