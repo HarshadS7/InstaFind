@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -108,12 +110,26 @@ def make_server(backend: Backend, port: int = DEFAULT_PORT) -> ThreadingHTTPServ
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _exit_when_stdin_closes(server: ThreadingHTTPServer) -> None:
+    try:
+        while sys.stdin.buffer.read(4096):
+            pass
+    except (OSError, ValueError):
+        pass
+    server.shutdown()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="InstaFind local engine API")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--mock", action="store_true", help="serve canned results, no models")
     parser.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data")
     parser.add_argument("--models-dir", type=Path, default=REPO_ROOT / "models")
+    parser.add_argument(
+        "--exit-on-stdin-close",
+        action="store_true",
+        help="shut down when stdin closes (the app holds it open, so a crashed app takes us down)",
+    )
     args = parser.parse_args(argv)
 
     if args.mock:
@@ -129,6 +145,8 @@ def main(argv: list[str] | None = None) -> None:
     server = make_server(backend, args.port)
     kind = "mock" if args.mock else f"index in {args.data_dir}"
     print(f"InstaFind engine API ({kind}) on http://{HOST}:{server.server_address[1]}", flush=True)
+    if args.exit_on_stdin_close:
+        threading.Thread(target=_exit_when_stdin_closes, args=(server,), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

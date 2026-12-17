@@ -164,3 +164,25 @@ def test_mock_with_a_real_pdf_serves_it_and_honours_scope(tmp_path):
     assert {r.path for r in results} == {pdf.as_posix()}
     assert mock.resolve_file(pdf.as_posix()) == pdf
     assert mock.resolve_file("C:/elsewhere.pdf") is None
+
+
+def test_engine_exits_when_stdin_closes():
+    """The app keeps our stdin open; if it dies, the engine must not linger."""
+    import subprocess
+    import sys
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "engine.api", "--mock", "--port", "0", "--exit-on-stdin-close"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        assert "http://127.0.0.1:" in proc.stdout.readline()
+        assert proc.stdin is not None
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()

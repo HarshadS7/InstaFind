@@ -1,6 +1,11 @@
 import type { SearchRequest, SearchResponse, Settings, Status } from "./types";
 
-export const ENGINE_URL = "http://127.0.0.1:8765";
+let engineUrl = "http://127.0.0.1:8765";
+
+/** The app learns the engine's port at start-up (see `engine.ts`). Dev default is 8765. */
+export function setEnginePort(port: number) {
+  engineUrl = `http://127.0.0.1:${port}`;
+}
 
 export class EngineError extends Error {
   constructor(
@@ -14,7 +19,7 @@ export class EngineError extends Error {
 async function request<T>(path: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(ENGINE_URL + path, {
+    response = await fetch(engineUrl + path, {
       ...init,
       signal,
       headers: init?.body ? { "Content-Type": "application/json" } : undefined,
@@ -44,7 +49,7 @@ export const openPdf = (path: string) =>
   request<{ queued: boolean }>("/open-pdf", post({ path }));
 
 /** Absolute URL for a result's `thumbnail` path. */
-export const thumbUrl = (thumbnail: string) => ENGINE_URL + thumbnail;
+export const thumbUrl = (thumbnail: string) => engineUrl + thumbnail;
 
 /** URL the pdf.js viewer loads a result's file from. The engine serves indexed files only. */
-export const fileUrl = (path: string) => `${ENGINE_URL}/file?path=${encodeURIComponent(path)}`;
+export const fileUrl = (path: string) => `${engineUrl}/file?path=${encodeURIComponent(path)}`;
