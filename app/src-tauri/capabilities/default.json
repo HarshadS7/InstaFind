@@ -20,6 +20,9 @@
     "global-shortcut:allow-unregister",
     "global-shortcut:allow-is-registered",
     "process:allow-exit",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled",
     "dialog:allow-open",
     {
       "identifier": "opener:allow-open-path",

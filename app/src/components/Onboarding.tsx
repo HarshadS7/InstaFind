@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Settings } from "../api/types";
+import { useAutostart } from "../hooks/useAutostart";
 import { useFolders } from "../hooks/useFolders";
 import { formatHotkey } from "../lib/format";
 import { HOTKEY } from "../shell";
@@ -17,17 +18,24 @@ export function Onboarding({ settings, refresh, onDone }: Props) {
   const [step, setStep] = useState(0);
   const { folders, error, add, remove } = useFolders(settings, refresh);
   const key = formatHotkey(HOTKEY);
+  const autostart = useAutostart();
+  const [startAtLogin, setStartAtLogin] = useState(true); // shown ticked; applied on Done
+
+  const finish = () => {
+    if (startAtLogin && autostart.enabled === false) void autostart.set(true);
+    onDone();
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
         if (step < LAST_STEP) setStep(step + 1);
-        else onDone();
+        else finish();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, onDone]);
+  });
 
   return (
     <div className="panel onboarding">
@@ -81,6 +89,16 @@ export function Onboarding({ settings, refresh, onDone }: Props) {
               deadlock between two processes”.
             </p>
             <p>InstaFind lives in the menu bar. Use its icon for Settings or to quit.</p>
+            {autostart.enabled !== null && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={startAtLogin}
+                  onChange={(e) => setStartAtLogin(e.target.checked)}
+                />
+                Start InstaFind when I sign in
+              </label>
+            )}
           </>
         )}
       </div>
@@ -96,7 +114,7 @@ export function Onboarding({ settings, refresh, onDone }: Props) {
             Next
           </button>
         ) : (
-          <button className="primary" onClick={onDone}>
+          <button className="primary" onClick={finish}>
             Done
           </button>
         )}
