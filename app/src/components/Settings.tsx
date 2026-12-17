@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { saveSettings } from "../api/client";
 import type { Settings as EngineSettings } from "../api/types";
+import { useAutostart } from "../hooks/useAutostart";
 import { useFolders } from "../hooks/useFolders";
 import { formatHotkey } from "../lib/format";
 import { getPref, setPref } from "../lib/prefs";
@@ -17,6 +18,7 @@ interface Props {
 export function Settings({ settings, status, refresh, onClose, onShowWelcome }: Props) {
   const { folders, error, add, remove } = useFolders(settings, refresh);
   const [external, setExternal] = useState(getPref("externalPdf"));
+  const autostart = useAutostart();
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -76,6 +78,20 @@ export function Settings({ settings, status, refresh, onClose, onShowWelcome }: 
             />
             Pause indexing
           </label>
+        </section>
+
+        <section>
+          <h3>Startup</h3>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={autostart.enabled ?? false}
+              disabled={autostart.enabled === null}
+              onChange={(e) => void autostart.set(e.target.checked)}
+            />
+            Start InstaFind when I sign in
+          </label>
+          {autostart.error && <p className="error">{autostart.error}</p>}
         </section>
 
         <section>
