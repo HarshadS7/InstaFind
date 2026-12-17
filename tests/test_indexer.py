@@ -99,3 +99,15 @@ def test_maintain_saves_vectors(store, tmp_path):
     indexer.index_pages(make_file("C:/os.pdf"), [make_page("C:/os.pdf", 1, "deadlock")])
     indexer.maintain()
     assert (tmp_path / "v.usearch").exists()
+
+
+def test_embed_next_works_in_batches(indexer):
+    f = make_file("C:/book.pdf")
+    pages = [make_page(f.path, n, f"page {n} words") for n in range(1, 6)]
+    indexer.index_pages(f, pages, embed=False)
+    assert indexer.embed_next(f.path, max_pages=2) == 3
+    assert indexer.embed_next(f.path, max_pages=2) == 1
+    assert indexer.needs_embedding(f.path)
+    assert indexer.embed_next(f.path, max_pages=2) == 0
+    assert not indexer.needs_embedding(f.path) and len(indexer.vectors) == 5
+    assert indexer.embed_next(f.path) is None

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS pages (
     text           TEXT NOT NULL,
     words          TEXT NOT NULL DEFAULT '[]',
     image_boxes    TEXT NOT NULL DEFAULT '[]',
+    embedded       INTEGER NOT NULL DEFAULT 0,  -- chunks written to the vector index
     UNIQUE (file_id, page_no)
 );
 
@@ -131,6 +132,12 @@ class Store:
         columns = {row[1] for row in self.conn.execute("PRAGMA table_info(files)")}
         if "embedded_mtime" not in columns:  # added in schema 2
             self.conn.execute("ALTER TABLE files ADD COLUMN embedded_mtime REAL")
+        page_columns = {row[1] for row in self.conn.execute("PRAGMA table_info(pages)")}
+        if "embedded" not in page_columns:  # added in schema 2
+            self.conn.execute("ALTER TABLE pages ADD COLUMN embedded INTEGER NOT NULL DEFAULT 0")
+            self.conn.execute(
+                "UPDATE pages SET embedded = 1 WHERE id IN (SELECT page_id FROM chunks)"
+            )
 
     def close(self) -> None:
         self.conn.close()
@@ -230,21 +237,27 @@ class Store:
             ]
         return page_ids, removed
 
-    def page_texts(self, file_id: int) -> list[tuple[int, str]]:
-        """(page id, text) for every page of a file, in page order."""
+    def unembedded_pages(self, file_id: int, limit: int) -> list[tuple[int, str]]:
+        """Up to `limit` (page id, text) pairs not yet embedded, in page order."""
         return self.conn.execute(
-            "SELECT id, text FROM pages WHERE file_id = ? ORDER BY page_no", (file_id,)
+            """
+            SELECT id, text FROM pages WHERE file_id = ? AND embedded = 0
+            ORDER BY page_no LIMIT ?
+            """,
+            (file_id, limit),
         ).fetchall()
 
-    def delete_chunks(self, file_id: int) -> list[int]:
-        """Drop a file's chunks (its pages stay). Returns the removed chunk ids."""
-        removed = self._chunk_ids_for_file(file_id)
-        with self.conn:
-            self.conn.execute(
-                "DELETE FROM chunks WHERE page_id IN (SELECT id FROM pages WHERE file_id = ?)",
-                (file_id,),
-            )
-        return removed
+    def count_unembedded(self, file_id: int) -> int:
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM pages WHERE file_id = ? AND embedded = 0", (file_id,)
+        ).fetchone()[0]
+
+    def mark_pages_embedded(self, page_ids: Sequence[int]) -> None:
+        if page_ids:
+            with self.conn:
+                self.conn.executemany(
+                    "UPDATE pages SET embedded = 1 WHERE id = ?", [(i,) for i in page_ids]
+                )
 
     def add_chunks(self, page_id: int, spans: Sequence[tuple[int, int]]) -> list[int]:
         with self.conn:

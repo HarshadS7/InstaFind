@@ -73,17 +73,18 @@ def test_page_rows_join_file_and_keep_words(store):
     )
 
 
-def test_embedding_state_and_chunk_reset(store):
+def test_embedding_state_per_file_and_page(store):
     fid = store.upsert_file(make_file("C:/docs/os.pdf"))
-    (pid,), _ = store.replace_pages(fid, [make_page("C:/docs/os.pdf", 1, "deadlock")])
+    p1, p2 = store.replace_pages(
+        fid, [make_page("C:/docs/os.pdf", 1, "one"), make_page("C:/docs/os.pdf", 2, "two")]
+    )[0]
     assert store.get_file("C:/docs/os.pdf").embedded_mtime is None
-    chunk_ids = store.add_chunks(pid, [(0, 8)])
+    assert store.unembedded_pages(fid, limit=1) == [(p1, "one")]
+    store.mark_pages_embedded([p1])
+    assert store.unembedded_pages(fid, limit=5) == [(p2, "two")]
+    assert store.count_unembedded(fid) == 1
     store.mark_embedded(fid, 1.0)
     assert store.get_file("C:/docs/os.pdf").embedded_mtime == 1.0
-    assert store.page_texts(fid) == [(pid, "deadlock")]
-    assert store.delete_chunks(fid) == chunk_ids
-    assert store.chunk_pages(chunk_ids) == {}
-    assert store.search_pages_fts('"deadlock"', 5)  # pages stay
 
 
 def test_paths_under_matches_whole_folder_names(store):
@@ -110,11 +111,21 @@ def test_migrates_schema_1_database(tmp_path):
         " ext TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, folder TEXT NOT NULL,"
         " indexed_mtime REAL)"
     )
+    conn.execute(
+        "CREATE TABLE pages (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, page_no INTEGER,"
+        " chapter TEXT, has_text_layer INTEGER, width REAL, height REAL, text TEXT,"
+        " words TEXT DEFAULT '[]', image_boxes TEXT DEFAULT '[]')"
+    )
+    conn.execute("CREATE TABLE chunks (id INTEGER PRIMARY KEY, page_id INTEGER, start, end)")
     conn.execute("INSERT INTO files VALUES (1, 'C:/a.pdf', 'a.pdf', 'pdf', 1, 1.0, 'C:', 1.0)")
+    conn.execute("INSERT INTO pages VALUES (1, 1, 1, NULL, 1, 1, 1, 'x', '[]', '[]')")
+    conn.execute("INSERT INTO pages VALUES (2, 1, 2, NULL, 1, 1, 1, 'y', '[]', '[]')")
+    conn.execute("INSERT INTO chunks VALUES (1, 1, 0, 1)")
     conn.commit()
     conn.close()
     with Store(path) as s:
         row = s.get_file("C:/a.pdf")
         assert (row.indexed_mtime, row.embedded_mtime) == (1.0, None)
+        assert s.unembedded_pages(1, limit=5) == [(2, "y")]  # page with chunks counts as done
         version = s.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         assert version == (str(SCHEMA_VERSION),)

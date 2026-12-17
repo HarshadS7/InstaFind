@@ -63,33 +63,45 @@ class Indexer:
             self.vectors.remove(stale_chunks)
             if prepared is not None:
                 self._write(page_ids, prepared)
+                self.store.mark_pages_embedded(page_ids)
             self.store.mark_embedded(file_id, file.mtime if prepared is not None else None)
             self.store.mark_indexed(file_id, file.mtime)
         return len(page_ids)
 
-    def embed_file(self, path: str) -> bool:
-        """Tier 2 for a file whose pages are already indexed.
+    def embed_next(self, path: str, max_pages: int = 16) -> int | None:
+        """Tier 2 for up to `max_pages` pages of an already-read file.
 
-        Returns False when there is nothing to do, or when the file was re-indexed while its
-        chunks were being embedded (the newer version gets its own embed job).
+        Small batches keep each step short, so the scheduler can switch to more urgent work
+        (a PDF the user just opened) between them. Returns the pages still waiting, or None if
+        nothing was done: unknown file, nothing pending, or the file was re-read meanwhile
+        (the newer version gets its own embed job).
         """
         with self.lock:
             row = self.store.get_file(path)
             if row is None or row.indexed_mtime is None or row.embedded_mtime == row.indexed_mtime:
-                return False
-            pages = self.store.page_texts(row.id)
+                return None
+            pages = self.store.unembedded_pages(row.id, max_pages)
         prepared = self._prepare([text for _, text in pages])
         with self.lock:
             now = self.store.get_file(path)
             if now is None or now.indexed_mtime != row.indexed_mtime:
-                return False
+                return None
             page_ids = [page_id for page_id, _ in pages]
-            if [pid for pid, _ in self.store.page_texts(now.id)] != page_ids:
-                return False
-            self.vectors.remove(self.store.delete_chunks(now.id))
             self._write(page_ids, prepared)
-            self.store.mark_embedded(now.id, now.indexed_mtime)
-        return True
+            self.store.mark_pages_embedded(page_ids)
+            left = self.store.count_unembedded(now.id)
+            if left == 0:
+                self.store.mark_embedded(now.id, now.indexed_mtime)
+        return left
+
+    def embed_file(self, path: str, batch_pages: int = 64) -> bool:
+        """Embed every waiting page of a file. False if nothing could be done."""
+        done = False
+        while (left := self.embed_next(path, batch_pages)) is not None:
+            done = True
+            if left == 0:
+                break
+        return done
 
     def remove_file(self, path: str) -> None:
         with self.lock:
