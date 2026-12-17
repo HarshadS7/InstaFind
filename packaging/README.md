@@ -35,7 +35,9 @@ slower and tends to trigger antivirus scans on Windows.
 `app/src-tauri/src/engine.rs` starts the engine when the app launches:
 
 - Release build: runs `<resources>/engine/instafind-engine`. Bundle it with
-  `pnpm tauri build --config src-tauri/tauri.bundle.conf.json` after `scripts/build_engine.py`.
+  `pnpm tauri build --config src-tauri/tauri.bundle.conf.json` after `scripts/build_engine.py` and
+  `scripts/fetch_models.py bge-small-en-v1.5`. The config puts the engine in `Resources/engine` and the
+  model in `Resources/models`.
 - `tauri dev`: starts nothing; run `python -m engine.api` yourself on 8765. To try the real start-up
   path, set `INSTAFIND_ENGINE=<path to built engine>` (and `INSTAFIND_MODELS=<models dir>`).
 - Port: the engine gets `--port 0`, prints the port it got, and the shell passes it to the webview
@@ -48,5 +50,14 @@ slower and tends to trigger antivirus scans on Windows.
   says so and Enter restarts it.
 
 Checked on macOS: start on a random port, search works, kill -9 of the engine shows up in the log
-and the state, and kill -9 of the app takes the engine down. Not checked: the bundled release build,
-Windows (the `CREATE_NO_WINDOW` flag is untested), the restart button in the UI.
+and the state, and kill -9 of the app takes the engine down. Also checked on macOS: a real release
+build (`InstaFind.app`, 160 MB: engine 120, model 33) starts its bundled engine with the bundled model
+and stops it on quit. Not checked: Windows (the `CREATE_NO_WINDOW` flag is untested), the restart
+button in the UI.
+
+## Windows build in CI
+
+`.github/workflows/windows-build.yml` runs on `windows-latest`: fetch the model, build the engine,
+smoke-test it (`--mock`, `GET /status`), build the NSIS installer, upload it as the
+`instafind-windows` artifact. Triggers: manual run, `v*` tags, and PRs touching packaging, the Tauri
+shell or `engine/api`. It has not run yet; expect to fix a few things on the first run.
