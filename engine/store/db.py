@@ -10,7 +10,7 @@ from pathlib import Path
 
 from engine.contracts import FileRecord, PageRecord, Word
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS files (
     size          INTEGER NOT NULL,
     mtime         REAL NOT NULL,
     folder        TEXT NOT NULL,
-    indexed_mtime REAL
+    indexed_mtime REAL,  -- file mtime when its pages were last read (tier 1)
+    embedded_mtime REAL  -- file mtime when its chunks were last embedded (tier 2)
 );
 
 CREATE TABLE IF NOT EXISTS pages (
@@ -95,6 +96,9 @@ class PageRow:
     height: float
 
 
+_FILE_COLS = "id, path, name, mtime, indexed_mtime, embedded_mtime"
+
+
 @dataclass(frozen=True, slots=True)
 class FileRow:
     id: int
@@ -102,6 +106,7 @@ class FileRow:
     name: str
     mtime: float
     indexed_mtime: float | None
+    embedded_mtime: float | None
 
 
 class Store:
@@ -114,11 +119,18 @@ class Store:
             self.conn.execute("PRAGMA journal_mode = WAL")
             self.conn.execute("PRAGMA synchronous = NORMAL")
         self.conn.executescript(_SCHEMA)
+        self._migrate()
         self.conn.execute(
-            "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
         )
         self.conn.commit()
+
+    def _migrate(self) -> None:
+        """Bring databases made by older versions up to the current schema."""
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(files)")}
+        if "embedded_mtime" not in columns:  # added in schema 2
+            self.conn.execute("ALTER TABLE files ADD COLUMN embedded_mtime REAL")
 
     def close(self) -> None:
         self.conn.close()
@@ -148,18 +160,32 @@ class Store:
 
     def get_file(self, path: str) -> FileRow | None:
         row = self.conn.execute(
-            "SELECT id, path, name, mtime, indexed_mtime FROM files WHERE path = ?", (path,)
+            f"SELECT {_FILE_COLS} FROM files WHERE path = ?", (path,)
         ).fetchone()
         return FileRow(*row) if row else None
 
     def files_by_id(self, ids: Sequence[int]) -> dict[int, FileRow]:
-        rows = self._select_in(
-            "SELECT id, path, name, mtime, indexed_mtime FROM files WHERE id IN ({})", ids
-        )
+        rows = self._select_in(f"SELECT {_FILE_COLS} FROM files WHERE id IN ({{}})", ids)
         return {r[0]: FileRow(*r) for r in rows}
+
+    def paths_under(self, folder: str) -> list[str]:
+        """Paths of every known file inside `folder` (any depth)."""
+        root = folder.rstrip("/\\")
+        return [
+            r[0]
+            for r in self.conn.execute(
+                "SELECT path FROM files WHERE substr(path, 1, ?) IN (?, ?)",
+                (len(root) + 1, root + "/", root + "\\"),
+            )
+        ]
 
     def mark_indexed(self, file_id: int, mtime: float) -> None:
         self.conn.execute("UPDATE files SET indexed_mtime = ? WHERE id = ?", (mtime, file_id))
+        self.conn.commit()
+
+    def mark_embedded(self, file_id: int, mtime: float | None) -> None:
+        """Record the file version whose chunks are embedded; None means not embedded."""
+        self.conn.execute("UPDATE files SET embedded_mtime = ? WHERE id = ?", (mtime, file_id))
         self.conn.commit()
 
     def delete_file(self, path: str) -> list[int]:
@@ -203,6 +229,22 @@ class Store:
                 for p in pages
             ]
         return page_ids, removed
+
+    def page_texts(self, file_id: int) -> list[tuple[int, str]]:
+        """(page id, text) for every page of a file, in page order."""
+        return self.conn.execute(
+            "SELECT id, text FROM pages WHERE file_id = ? ORDER BY page_no", (file_id,)
+        ).fetchall()
+
+    def delete_chunks(self, file_id: int) -> list[int]:
+        """Drop a file's chunks (its pages stay). Returns the removed chunk ids."""
+        removed = self._chunk_ids_for_file(file_id)
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM chunks WHERE page_id IN (SELECT id FROM pages WHERE file_id = ?)",
+                (file_id,),
+            )
+        return removed
 
     def add_chunks(self, page_id: int, spans: Sequence[tuple[int, int]]) -> list[int]:
         with self.conn:
@@ -280,6 +322,13 @@ class Store:
             "pages": one("SELECT COUNT(*) FROM pages"),
             "chunks": one("SELECT COUNT(*) FROM chunks"),
         }
+
+    def optimize(self) -> None:
+        """Merge keyword-index segments and refresh query-planner stats. Run when idle."""
+        with self.conn:
+            self.conn.execute("INSERT INTO pages_fts(pages_fts) VALUES ('optimize')")
+            self.conn.execute("INSERT INTO files_fts(files_fts) VALUES ('optimize')")
+        self.conn.execute("PRAGMA optimize")
 
     # ---------- helpers ----------
 

@@ -71,3 +71,50 @@ def test_page_rows_join_file_and_keep_words(store):
         10.0,
         20.0,
     )
+
+
+def test_embedding_state_and_chunk_reset(store):
+    fid = store.upsert_file(make_file("C:/docs/os.pdf"))
+    (pid,), _ = store.replace_pages(fid, [make_page("C:/docs/os.pdf", 1, "deadlock")])
+    assert store.get_file("C:/docs/os.pdf").embedded_mtime is None
+    chunk_ids = store.add_chunks(pid, [(0, 8)])
+    store.mark_embedded(fid, 1.0)
+    assert store.get_file("C:/docs/os.pdf").embedded_mtime == 1.0
+    assert store.page_texts(fid) == [(pid, "deadlock")]
+    assert store.delete_chunks(fid) == chunk_ids
+    assert store.chunk_pages(chunk_ids) == {}
+    assert store.search_pages_fts('"deadlock"', 5)  # pages stay
+
+
+def test_paths_under_matches_whole_folder_names(store):
+    for path in ("C:/notes/a.pdf", "C:/notes/sub/b.pdf", "C:/notesX/c.pdf", "C:\\notes\\d.pdf"):
+        store.upsert_file(make_file(path))
+    assert sorted(store.paths_under("C:/notes/")) == ["C:/notes/a.pdf", "C:/notes/sub/b.pdf"]
+    assert store.paths_under("C:\\notes") == ["C:\\notes\\d.pdf"]
+
+
+def test_optimize_runs(store):
+    store.upsert_file(make_file("C:/a.pdf"))
+    store.optimize()
+
+
+def test_migrates_schema_1_database(tmp_path):
+    import sqlite3
+
+    from engine.store.db import SCHEMA_VERSION, Store
+
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL,"
+        " ext TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, folder TEXT NOT NULL,"
+        " indexed_mtime REAL)"
+    )
+    conn.execute("INSERT INTO files VALUES (1, 'C:/a.pdf', 'a.pdf', 'pdf', 1, 1.0, 'C:', 1.0)")
+    conn.commit()
+    conn.close()
+    with Store(path) as s:
+        row = s.get_file("C:/a.pdf")
+        assert (row.indexed_mtime, row.embedded_mtime) == (1.0, None)
+        version = s.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        assert version == (str(SCHEMA_VERSION),)
