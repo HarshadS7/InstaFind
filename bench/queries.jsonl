@@ -1,0 +1,4 @@
+{"id":"Q001","query":"Find the page explaining TCP and UDP differences","expected_path":"REPLACE_WITH_PDF_PATH","expected_page":1}
+{"id":"Q002","query":"Find the explanation of blockchain and its main features","expected_path":"corpus/your_fintech_pdf.pdf"}
+{"id":"Q003","query":"Find the section explaining digital payments and UPI","expected_path":"corpus/your_fintech_pdf.pdf"}
+{"id":"Q004","query":"Find the risks and security challenges in FinTech","expected_path":"corpus/your_fintech_pdf.pdf"}
