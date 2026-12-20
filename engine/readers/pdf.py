@@ -1,10 +1,27 @@
-
 from pathlib import Path
 from collections.abc import Iterator
 
 import pypdfium2 as pdfium
 
 from engine.contracts import PageRecord, Word
+
+
+def _make_word(text: str, boxes: list, page_height: float) -> Word | None:
+    """Build one Word from its characters' boxes.
+
+    pypdfium2 boxes are (left, bottom, right, top) measured from the
+    BOTTOM of the page. Word.box is (x0, top, x1, bottom) measured from
+    the TOP of the page, so we flip the y values.
+    """
+    if not text or not boxes:
+        return None
+
+    left = min(b[0] for b in boxes)
+    bottom = min(b[1] for b in boxes)
+    right = max(b[2] for b in boxes)
+    top = max(b[3] for b in boxes)
+
+    return Word(text=text, box=(left, page_height - top, right, page_height - bottom))
 
 
 def read_pdf(file_path: str | Path) -> Iterator[PageRecord]:
@@ -28,44 +45,20 @@ def read_pdf(file_path: str | Path) -> Iterator[PageRecord]:
                 current_word = ""
                 current_boxes = []
 
-                for i, char in enumerate(text):
-                    box = text_page.get_charbox(i)
-
+                # A trailing space makes the loop close the last word too,
+                # so no second copy of the closing code is needed.
+                for i, char in enumerate(text + " "):
                     if char.isspace():
-                        if current_word and current_boxes:
-                            x0 = min(b[0] for b in current_boxes)
-                            y0 = min(b[1] for b in current_boxes)
-                            x1 = max(b[2] for b in current_boxes)
-                            y1 = max(b[3] for b in current_boxes)
-
-                            words.append(
-                                Word(
-                                    text=current_word,
-                                    box=(x0, y0, x1, y1)
-                                )
-                            )
-
+                        word = _make_word(current_word, current_boxes, height)
+                        if word:
+                            words.append(word)
                         current_word = ""
                         current_boxes = []
-
                     else:
                         current_word += char
+                        box = text_page.get_charbox(i)
                         if box:
                             current_boxes.append(box)
-
-                # Save the final word on the page
-                if current_word and current_boxes:
-                    x0 = min(b[0] for b in current_boxes)
-                    y0 = min(b[1] for b in current_boxes)
-                    x1 = max(b[2] for b in current_boxes)
-                    y1 = max(b[3] for b in current_boxes)
-
-                    words.append(
-                        Word(
-                            text=current_word,
-                            box=(x0, y0, x1, y1)
-                        )
-                    )
 
                 yield PageRecord(
                     doc_path=path,
@@ -76,10 +69,8 @@ def read_pdf(file_path: str | Path) -> Iterator[PageRecord]:
                     image_boxes=(),
                     has_text_layer=bool(text.strip()),
                 )
-
             finally:
                 text_page.close()
                 page.close()
-
     finally:
         document.close()

@@ -24,7 +24,7 @@ def walk_files(root: str | Path) -> Iterator[FileRecord]:
             yield FileRecord(
                 path=str(path),
                 name=path.name,
-                ext=path.suffix.lower(),
+                ext=path.suffix.lower().lstrip("."),
                 size=stat.st_size,
                 mtime=stat.st_mtime,
                 folder=str(path.parent),
