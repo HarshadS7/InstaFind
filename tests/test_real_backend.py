@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import time
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +11,8 @@ from engine.api.real import RealBackend
 from engine.api.routes import Api
 from engine.contracts import ResultKind
 from engine.index.indexer import Indexer
+from engine.index.scheduler import Scheduler
+from engine.scan.watcher import FolderWatcher
 from engine.store.db import Store
 from engine.store.vectors import VectorIndex
 from tests.fakes import HashingEmbedder
@@ -58,7 +62,7 @@ def test_status_counts_the_index(backend):
     assert (status.files, status.pages) == (2, 2)
     tiers = {t.name: (t.done, t.total) for t in status.tiers}
     assert tiers["files"] == (2, 2)
-    assert tiers["text"] == (1, 2)  # the laser_formulas file has a name but no pages yet
+    assert tiers["text"] == (1, 1)  # nothing is waiting to be read
     assert tiers["meaning"][0] == tiers["meaning"][1] > 0
 
 
@@ -138,13 +142,16 @@ class _Battery:
 
 @pytest.fixture
 def scheduled(tmp_path):
-    from engine.index.scheduler import Scheduler
-
     store, embedder = Store(), HashingEmbedder(64)
     vectors = VectorIndex(dim=64, path=tmp_path / "vectors.usearch")
     scheduler = Scheduler(Indexer(store, vectors, embedder), {}, _Battery())
     backend = RealBackend(
-        store, vectors, embedder, settings_path=tmp_path / "settings.json", scheduler=scheduler
+        store,
+        vectors,
+        embedder,
+        settings_path=tmp_path / "settings.json",
+        scheduler=scheduler,
+        watcher=FolderWatcher(scheduler, settle_seconds=0.05),
     )
     pdf = tmp_path / "docs" / "os.pdf"
     pdf.parent.mkdir()
@@ -181,15 +188,20 @@ def test_open_pdf_only_accepts_indexed_files(scheduled, tmp_path):
     assert not backend.scheduler.indexer.needs_embedding(path)
 
 
-def test_settings_pause_and_dropped_folders_reach_the_scheduler(scheduled):
+def test_settings_pause_and_folders_reach_the_index(scheduled):
     backend, path = scheduled
-    folder = path.rsplit("\\", 1)[0] if "\\" in path else path.rsplit("/", 1)[0]
+    folder = str(Path(path).parent)
     backend.set_settings(Settings([folder], paused=True))
     assert backend.scheduler.paused
+    backend.watcher.start()
     backend.set_settings(Settings([], paused=False))
     assert not backend.scheduler.paused
-    backend.scheduler.run_pending()
-    assert backend.store.get_file(path) is None
+    deadline = time.monotonic() + 5
+    while backend.resolve_file(path) and time.monotonic() < deadline:
+        backend.scheduler.run_pending()
+        time.sleep(0.01)
+    backend.watcher.stop()
+    assert backend.resolve_file(path) is None
 
 
 def test_close_stops_the_scheduler(scheduled):

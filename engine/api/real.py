@@ -14,6 +14,8 @@ from engine.contracts import Result, ResultKind, Scope
 from engine.index.indexer import Indexer
 from engine.index.scheduler import ReadPages, Scheduler
 from engine.models.base import TextEmbedder
+from engine.readers import READERS
+from engine.scan.watcher import FolderWatcher
 from engine.search.searcher import Searcher
 from engine.store.db import Store
 from engine.store.vectors import VectorIndex
@@ -35,6 +37,7 @@ class RealBackend:
         settings_path: Path | None = None,
         searcher: Searcher | None = None,
         scheduler: Scheduler | None = None,
+        watcher: FolderWatcher | None = None,
     ) -> None:
         self.store = store
         self.vectors = vectors
@@ -46,6 +49,9 @@ class RealBackend:
         self._lock = scheduler.indexer.lock if scheduler else threading.RLock()
         if scheduler:
             scheduler.set_paused(self._settings.paused)
+        self.watcher = watcher
+        if watcher:
+            watcher.set_folders(self._settings.folders)
 
     def search(self, query: str, scope: Scope | None, limit: int) -> list[Result]:
         with self._lock:
@@ -70,12 +76,14 @@ class RealBackend:
     def status(self) -> Status:
         with self._lock:
             counts = self.store.counts()
+        unread = self.scheduler.pending_reads() if self.scheduler else 0
+        read = counts["indexed_files"]
         return Status(
             files=counts["files"],
             pages=counts["pages"],
             tiers=(
                 TierProgress("files", counts["files"], counts["files"]),
-                TierProgress("text", counts["indexed_files"], counts["files"]),
+                TierProgress("text", read, read + unread),  # many files have no text to read
                 TierProgress("meaning", counts["embedded_pages"], counts["pages"]),
             ),
         )
@@ -86,14 +94,13 @@ class RealBackend:
 
     def set_settings(self, settings: Settings) -> Settings:
         with self._lock:
-            dropped = set(self._settings.folders) - set(settings.folders)
             self._settings = Settings(list(settings.folders), settings.paused)
             self._save_settings()
             saved = Settings(list(self._settings.folders), self._settings.paused)
         if self.scheduler:
             self.scheduler.set_paused(saved.paused)
-            for folder in dropped:
-                self.scheduler.drop_folder(folder)
+        if self.watcher:
+            self.watcher.set_folders(saved.folders)
         return saved
 
     def open_pdf(self, path: str) -> None:
@@ -117,6 +124,8 @@ class RealBackend:
             self.vectors.save()
 
     def close(self) -> None:
+        if self.watcher:
+            self.watcher.stop()
         if self.scheduler:
             self.scheduler.stop()  # finish the current step before saving
         self.save()
@@ -142,11 +151,10 @@ class RealBackend:
 
 
 def open_engine(
-    data_dir: Path, models_dir: Path, readers: Mapping[str, ReadPages] | None = None
+    data_dir: Path, models_dir: Path, readers: Mapping[str, ReadPages] = READERS
 ) -> RealBackend:
-    """Open (or create) the index in `data_dir`, load the text model from `models_dir` and
-    start background indexing. `readers` maps extensions to readers (contract 4.1); until
-    those land, the scheduler embeds already-read pages and keeps the index tidy."""
+    """Open (or create) the index in `data_dir`, load the text model from `models_dir`, then
+    start watching the user's folders and indexing in the background."""
     from engine.models.onnx_text import OnnxTextEmbedder  # heavy import, only for real runs
 
     model_dir = models_dir / TEXT_MODEL
@@ -158,9 +166,16 @@ def open_engine(
     embedder = OnnxTextEmbedder(model_dir)
     store = Store(data_dir / "instafind.sqlite")
     vectors = VectorIndex(embedder.dim, data_dir / "vectors.usearch")
-    scheduler = Scheduler(Indexer(store, vectors, embedder), readers or {})
+    scheduler = Scheduler(Indexer(store, vectors, embedder), readers)
+    watcher = FolderWatcher(scheduler)
     backend = RealBackend(
-        store, vectors, embedder, settings_path=data_dir / "settings.json", scheduler=scheduler
+        store,
+        vectors,
+        embedder,
+        settings_path=data_dir / "settings.json",
+        scheduler=scheduler,
+        watcher=watcher,
     )
     scheduler.start()
+    watcher.start()
     return backend
