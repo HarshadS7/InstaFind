@@ -11,7 +11,10 @@ on:
       - ".github/workflows/windows-build.yml"
       - "packaging/**"
       - "app/src-tauri/**"
-      - "engine/api/**"
+      - "engine/**"
+      - "scripts/build_engine.py"
+      - "scripts/smoke_engine.py"
+      - "uv.lock"
 
 concurrency:
   group: windows-build-${{ github.ref }}
@@ -44,18 +47,7 @@ jobs:
         run: uv run python scripts/build_engine.py
 
       - name: Smoke-test the frozen engine
-        shell: pwsh
-        run: |
-          $exe = "packaging/dist/instafind-engine/instafind-engine.exe"
-          $p = Start-Process $exe -ArgumentList "--mock","--port","8765" -PassThru -RedirectStandardOutput engine.out -RedirectStandardError engine.err
-          try {
-            $ok = $false
-            for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
-              Start-Sleep -Seconds 1
-              try { $ok = (Invoke-RestMethod http://127.0.0.1:8765/status).files -ge 0 } catch {}
-            }
-            if (-not $ok) { Get-Content engine.out, engine.err; throw "engine did not answer /status" }
-          } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+        run: uv run python scripts/smoke_engine.py packaging/dist/instafind-engine/instafind-engine.exe
 
       - name: Install app dependencies
         working-directory: app
