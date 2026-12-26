@@ -6,15 +6,27 @@ import re
 
 _WORD = re.compile(r"\S+")
 _STRIP = re.compile(r"^\W+|\W+$")
+_ENDING = re.compile(r"(?:ing|ed|es|(?<!s)s)$")
 _MIN_PREFIX = 4  # "processes" matches "process", "waiting" matches "wait"
 
 
 def matches_term(word: str, term: str) -> bool:
+    """Same word up to its ending, roughly what the stemming in keyword search accepts."""
     word = _STRIP.sub("", word.lower())
     if word == term:
         return True
+    word, term = _root(word), _root(term)
     shared = min(len(word), len(term))
     return shared >= _MIN_PREFIX and word[:shared] == term[:shared]
+
+
+def _root(word: str) -> str:
+    """Drop a common ending: swaps, swapped and swapping all become swap."""
+    root = _ENDING.sub("", word)
+    if len(root) < _MIN_PREFIX:
+        return word
+    doubled = root != word and root[-1] == root[-2] and root[-1] not in "lsz"
+    return root[:-1] if doubled and len(root) > _MIN_PREFIX else root
 
 
 def _term_hits(words: list[str], terms: list[str]) -> list[tuple[int, ...]]:

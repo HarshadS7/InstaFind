@@ -2,7 +2,7 @@ import pytest
 
 from engine.search.fuse import rrf
 from engine.search.keyword import content_terms, query_terms, to_match
-from engine.search.snippet import make_snippet
+from engine.search.snippet import make_snippet, matches_term
 
 
 def test_query_terms_lowercase_dedupe_and_strip_syntax():
@@ -67,3 +67,15 @@ def test_sliding_window_matches_brute_force():
             if h and score > best_score:
                 best, best_score = start, score
         assert _best_window(hits, n_terms, size) == best
+
+
+def test_matches_term_accepts_the_endings_keyword_search_does():
+    for word, term in [
+        ("swapping", "swaps"),
+        ("Processes,", "process"),
+        ("scheduled", "scheduling"),
+        ("waiting", "wait"),
+    ]:
+        assert matches_term(word, term), (word, term)
+    for word, term in [("process", "procedure"), ("ring", "string"), ("class", "clause")]:
+        assert not matches_term(word, term), (word, term)
