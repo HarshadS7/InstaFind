@@ -279,3 +279,34 @@ Until a dependency lands, each side works against mocks built from the contracts
 2. Default hotkey: Alt+Space conflicts with the Windows window menu and PowerToys Run. Ctrl+Space is the alternative.
 3. Name in the UI: "InstaFind" (repo name) or "Instant Find" (earlier docs)?
 4. License for the repo: MIT, or keep it private until v1?
+
+---
+
+## 10. Status (26 December 2026)
+
+Working end to end: folder scan and live updates, all v1 file types, OCR, hybrid search, thumbnails,
+figure highlighting, viewer, settings, frozen engine with OCR.
+
+Changed from the plan:
+
+- **Figures** are found by caption and page layout, not by ColModernVBERT and PP-DocLayout-S. Figures
+  without a caption are only boxed when they are the sole picture on a page that matches.
+- **Photos** are found by the text in them; MobileCLIP2 is not in.
+- **File names** use keyword search only; potion-base-8M is not in.
+- The **`rg.exe` fallback** is dropped: text files are indexed directly.
+
+Measured on an i5-12500H with 16 GB RAM, which is faster than the reference laptop:
+
+| Metric | Target | Now |
+|---|---|---|
+| Search time, p95 | < 200 ms | 57 ms on a synthetic index (50,000 files, 5,000 pages) |
+| Memory while idle | < 300 MB | about 160 MB (working set, small index) |
+| Installer size | < 200 MB | roughly 135 MB estimated; not built yet with OCR |
+| Right page in the top 5 | ≥ 85% text, ≥ 70% diagrams and scans | **Not measured**: needs the course corpus and real queries |
+| Highlight on the right figure | ≥ 70% | **Not measured**: needs labelled figures |
+
+Still to do:
+
+1. Collect the course corpus and write real queries (section 4.5), then tune against them.
+2. Decide on the visual model once the figure numbers are in: it adds about 250 MB or more.
+3. Install test on a clean machine, QA on two or more laptops, demo video.

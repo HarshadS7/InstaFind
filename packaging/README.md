@@ -27,8 +27,6 @@ slower and tends to trigger antivirus scans on Windows.
 
 - Windows build, the Tauri bundle around it, and a clean-machine install.
 - Size: see the next section. Nothing is stripped beyond the excludes in `engine.spec`.
-- C's readers add `pypdfium2`, `rapidocr` and others. Re-measure when they land, and add any hidden
-  imports to `engine.spec`.
 
 ## How the app runs the engine
 
@@ -58,7 +56,7 @@ button in the UI.
 ## Windows build in CI
 
 `.github/workflows/windows-build.yml` runs on `windows-latest`: fetch the model, build the engine,
-smoke-test it (`--mock`, `GET /status`), build the NSIS installer, upload it as the
+smoke-test it (`scripts/smoke_engine.py`: index, search, thumbnail, OCR), build the NSIS installer, upload it as the
 `instafind-windows` artifact. Triggers: manual run, `v*` tags, and PRs touching packaging, the Tauri
 shell or `engine/api`. It has not run yet; expect to fix a few things on the first run.
 
@@ -77,5 +75,8 @@ So the work is to **notice growth**, not to shrink now:
 - `scripts/build_engine.py` prints the largest folders after each build.
 - The Windows workflow prints the installer and engine sizes in the run summary, warns above 150 MB
   and fails above 200 MB.
-- Re-check when C's readers land (`pypdfium2`, RapidOCR and its models, MobileCLIP2): those are the
-  likely big additions.
+
+With the readers and OCR in (Windows, 2026-12-26) the engine folder is **264 MB** on disk, about 94 MB
+compressed with xz. OpenCV (90 MB) and the OCR models (32 MB) are the additions. That suggests an
+installer of roughly 135 MB; the next CI build gives the real number. `engine.spec` drops OpenCV's
+video decoder and a second copy of NumPy's maths library, 50 MB together.
