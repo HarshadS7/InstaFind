@@ -6,6 +6,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { fileUrl } from "../api/client";
 import type { Result } from "../api/types";
 import { useSearch } from "../hooks/useSearch";
+import { formatHotkey } from "../lib/format";
 import { openExternally } from "../shell";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -194,14 +195,14 @@ export function PdfViewer({ result, query, onClose }: Props) {
             ref={findInput}
             value={find}
             spellCheck={false}
-            placeholder="Find in document (⌘F)"
+            placeholder={`Find in document (${formatHotkey("CommandOrControl+F")})`}
             onChange={(e) => setFind(e.target.value)}
           />
           <span className="find-count">{counter}</span>
-          <button onClick={() => step(-1)} disabled={matches.length === 0} title="Previous (⇧⏎)">
+          <button onClick={() => step(-1)} disabled={matches.length === 0} title={`Previous (${formatHotkey("Shift+Enter")})`}>
             ↑
           </button>
-          <button onClick={() => step(1)} disabled={matches.length === 0} title="Next (⏎)">
+          <button onClick={() => step(1)} disabled={matches.length === 0} title={`Next (${formatHotkey("Enter")})`}>
             ↓
           </button>
         </div>

@@ -9,7 +9,7 @@ import { listHeight, ResultList } from "./components/ResultList";
 import { Settings } from "./components/Settings";
 import { useEngineStatus } from "./hooks/useEngineStatus";
 import { useSearch } from "./hooks/useSearch";
-import { statusText } from "./lib/format";
+import { formatHotkey, statusText } from "./lib/format";
 import { getPref, setPref } from "./lib/prefs";
 import {
   autoHideSuspended,
@@ -161,7 +161,7 @@ export default function App() {
         <span className="info" title={conn.status === "failed" ? conn.message : status}>
           {tookMs !== null && query.trim() ? `${results.length} results · ${tookMs} ms` : status}
         </span>
-        <button className="gear" onClick={() => setPanel("settings")} title="Settings (⌘,)">
+        <button className="gear" onClick={() => setPanel("settings")} title={`Settings (${formatHotkey("CommandOrControl+,")})`}>
           ⚙
         </button>
       </div>

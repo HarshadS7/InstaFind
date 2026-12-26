@@ -2,16 +2,17 @@ import type { Settings, Status } from "../api/types";
 
 const isMac = navigator.userAgent.includes("Mac");
 
-/** "Alt+Shift+Space" shown the way the platform writes it. */
+/** "CommandOrControl+F" shown the way the platform writes it: ⌘F or Ctrl+F. */
 export function formatHotkey(hotkey: string): string {
   const parts = hotkey.split("+");
-  if (!isMac) return parts.join("+");
+  if (!isMac) return hotkey.replace("CommandOrControl", "Ctrl");
   const symbols: Record<string, string> = {
     Alt: "⌥",
     Shift: "⇧",
     Control: "⌃",
     CommandOrControl: "⌘",
     Command: "⌘",
+    Enter: "⏎",
   };
   return parts.map((p) => symbols[p] ?? p).join("");
 }
