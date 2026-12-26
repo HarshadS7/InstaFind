@@ -1,0 +1,61 @@
+# User guide
+
+## Start
+
+1. Install InstaFind and open it. It lives in the system tray.
+2. Choose the folders to search. You can change them later in Settings.
+3. Press **Alt+Shift+Space** anywhere to open the search bar.
+
+File names are searchable within seconds. Text inside documents follows, newest files first. The
+deeper steps (search by meaning, and reading scans) run while the laptop is plugged in, or after two
+minutes without keyboard or mouse input.
+
+## Search
+
+Type what you remember, in your own words.
+
+| You want | Type |
+|---|---|
+| A page by its content | `why processes wait for each other forever` |
+| An exact term | `Theorem 4.2` |
+| A figure | `diagram of a resource graph` (say diagram, figure, chart, graph or picture) |
+| A file by name | `laser formulas` |
+
+| Key | Does |
+|---|---|
+| ↑ ↓ | Choose a result |
+| Enter | Open it |
+| Esc | Close the bar, or go back from a page |
+| Ctrl+, | Settings |
+
+## Read a PDF
+
+PDFs open inside InstaFind at the right page. Ctrl+F searches within the document, Enter and
+Shift+Enter step through the matches, and ← → turn pages. **Open in app** uses your normal PDF
+program. Other files always open in their own program.
+
+Opening a PDF moves it to the front of the queue, so searches inside it improve within moments.
+
+## Settings
+
+- **Folders**: which folders are searched. Removing one forgets everything in it. Your files are not
+  touched.
+- **Pause indexing**: stops background work. A PDF you open is still read.
+
+Hidden files and system folders such as `AppData` and `node_modules` are left out.
+
+## Good to know
+
+- English only.
+- Scanned pages take a few seconds each, so a long scanned book needs a while.
+- Figures are found by their caption ("Figure 7.3 …"). In a scanned page the text is searchable, but
+  figures are not boxed.
+- Photos are found by the text in them, not by what they show.
+- Word files have no fixed pages, so page numbers can differ slightly from what Word shows.
+
+## If something is wrong
+
+- **"The search engine stopped"**: press Enter to restart it. The log is `engine.log` in
+  `%LOCALAPPDATA%\dev.instafind.app\logs`.
+- **A file is missing**: check that its folder is listed in Settings. Password-protected and damaged
+  files are found by name only.

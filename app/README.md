@@ -1,7 +1,5 @@
-# Tauri + React + Typescript
+# InstaFind app
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
-
-## Recommended IDE Setup
-
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+The Tauri shell and React interface: search bar, results, PDF viewer, settings and tray icon. See the
+[main README](../README.md) for setup and [architecture.md](../docs/architecture.md) for how it talks
+to the engine.
