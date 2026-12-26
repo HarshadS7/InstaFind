@@ -17,6 +17,7 @@ import numpy as np
 
 from engine.contracts import FileRecord, PageRecord, Word
 from engine.index.chunking import chunk_spans
+from engine.index.figures import find_figures
 from engine.models.base import PageOcr, TextEmbedder
 from engine.readers.render import render_page
 from engine.store.db import Store
@@ -67,11 +68,15 @@ class Indexer:
     ) -> int:
         """Tier 1 (+ tier 2 if `embed`): replace the file's pages. Returns pages written."""
         pages = list(pages)
+        figures = [find_figures(p) for p in pages]
         prepared = self._prepare([p.text for p in pages]) if embed else None
         with self.lock:
             file_id = self.store.upsert_file(file)
             page_ids, stale_chunks = self.store.replace_pages(file_id, pages)
             self.vectors.remove(stale_chunks)
+            for page_id, found in zip(page_ids, figures, strict=True):
+                if found:
+                    self.store.add_figures(page_id, [(f.caption, f.box) for f in found])
             if prepared is not None:
                 self._write(page_ids, prepared)
                 self.store.mark_pages_embedded(page_ids)

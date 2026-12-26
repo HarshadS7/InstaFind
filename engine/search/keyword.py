@@ -13,6 +13,13 @@ STOPWORDS = frozenset(
 )
 
 
+# Words that ask for a picture rather than describe what is in it.
+FIGURE_WORDS = frozenset(
+    "chart charts diagram diagrams drawing drawings fig figure figures flowchart flowcharts graph"
+    " graphs illustration illustrations picture pictures plot plots schematic schematics".split()
+)
+
+
 def query_terms(query: str) -> list[str]:
     """Lower-cased word tokens in order, without duplicates."""
     return list(dict.fromkeys(t.lower() for t in _TOKEN.findall(query)))

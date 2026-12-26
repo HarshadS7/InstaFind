@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from engine.contracts import FileRecord, PageRecord, Scope, Word
+from engine.contracts import BBox, FileRecord, PageRecord, Scope, Word
 from engine.store.scope import norm_path, scope_filter
 
 SCHEMA_VERSION = 3
@@ -51,6 +51,25 @@ CREATE TABLE IF NOT EXISTS chunks (
     end     INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chunks_page ON chunks(page_id);
+
+CREATE TABLE IF NOT EXISTS figures (
+    id      INTEGER PRIMARY KEY,
+    page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    caption TEXT NOT NULL,  -- empty if it has none
+    box     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS figures_page ON figures(page_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS figures_fts USING fts5(
+    caption,
+    content='figures', content_rowid='id',
+    tokenize='porter unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS figures_ai AFTER INSERT ON figures BEGIN
+    INSERT INTO figures_fts(rowid, caption) VALUES (new.id, new.caption);
+END;
+CREATE TRIGGER IF NOT EXISTS figures_ad AFTER DELETE ON figures BEGIN
+    INSERT INTO figures_fts(figures_fts, rowid, caption) VALUES ('delete', old.id, old.caption);
+END;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
     text, chapter,
@@ -336,6 +355,24 @@ class Store:
                 for start, end in spans
             ]
 
+    def add_figures(self, page_id: int, figures: Iterable[tuple[str, BBox]]) -> None:
+        """Store the (caption, box) of each picture on a page."""
+        with self.conn:
+            self.conn.executemany(
+                "INSERT INTO figures(page_id, caption, box) VALUES (?, ?, ?)",
+                [(page_id, caption, json.dumps(box)) for caption, box in figures],
+            )
+
+    def page_figures(self, page_ids: Sequence[int]) -> dict[int, list[tuple[str, BBox]]]:
+        """Page id -> the (caption, box) of each picture on it. Pages without any are left out."""
+        rows = self._select_in(
+            "SELECT page_id, caption, box FROM figures WHERE page_id IN ({}) ORDER BY id", page_ids
+        )
+        figures: dict[int, list[tuple[str, BBox]]] = {}
+        for page_id, caption, box in rows:
+            figures.setdefault(page_id, []).append((caption, tuple(json.loads(box))))
+        return figures
+
     def chunk_pages(self, chunk_ids: Sequence[int]) -> dict[int, tuple[int, int, int]]:
         """Map chunk id -> (page id, start, end). Unknown ids are left out."""
         rows = self._select_in(
@@ -390,6 +427,19 @@ class Store:
         join = "JOIN pages p ON p.id = pages_fts.rowid JOIN files f ON f.id = p.file_id"
         return self._search_fts("pages_fts", "1.0, 0.5", join, match, limit, scope)
 
+    def search_captions_fts(self, match: str, limit: int, scope: Scope | None = None) -> list[int]:
+        """Pages with a figure whose caption matches, best first."""
+        join = """
+            JOIN figures g ON g.id = figures_fts.rowid
+            JOIN pages p ON p.id = g.page_id JOIN files f ON f.id = p.file_id
+        """
+        hits = self._search_fts("figures_fts", "1.0", join, match, limit, scope)
+        pages = self._select_in(
+            "SELECT id, page_id FROM figures WHERE id IN ({})", [h[0] for h in hits]
+        )
+        page_of = dict(pages)
+        return list(dict.fromkeys(page_of[figure_id] for figure_id, _ in hits))
+
     def search_files_fts(
         self, match: str, limit: int, scope: Scope | None = None
     ) -> list[tuple[int, float]]:
@@ -432,6 +482,7 @@ class Store:
         with self.conn:
             self.conn.execute("INSERT INTO pages_fts(pages_fts) VALUES ('optimize')")
             self.conn.execute("INSERT INTO files_fts(files_fts) VALUES ('optimize')")
+            self.conn.execute("INSERT INTO figures_fts(figures_fts) VALUES ('optimize')")
         self.conn.execute("PRAGMA optimize")
 
     # ---------- helpers ----------

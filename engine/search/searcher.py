@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
-from engine.contracts import Result, ResultKind, Scope
+from engine.contracts import BBox, Highlight, Result, ResultKind, Scope
 from engine.models.base import Reranker, TextEmbedder
 from engine.readers.render import is_image
 from engine.search.fuse import rrf
-from engine.search.keyword import content_terms, query_terms, to_match
+from engine.search.keyword import FIGURE_WORDS, content_terms, query_terms, to_match
 from engine.search.rerank import rerank
-from engine.search.snippet import make_snippet
-from engine.store.db import Store
+from engine.search.snippet import make_snippet, matches_term
+from engine.store.db import PageRow, Store
 from engine.store.vectors import VectorIndex
 
 PageKey = tuple[str, int]  # ("p", page id) or ("f", file id)
@@ -27,6 +27,8 @@ class SearchConfig:
     rrf_k: int = 60
     # keyword pages, dense pages, file name matching every term, file name matching any term
     weights: tuple[float, float, float, float] = (1.0, 1.0, 1.5, 0.8)
+    caption_k: int = 20
+    caption_weight: float = 2.0  # figure captions, only when the query asks for a picture
     snippet_words: int = 32
     # Rerank the top N with a cross-encoder. Off by default: ~270 ms for 20 on a laptop CPU,
     # over the whole 200 ms budget. Turn on once the benchmark shows it pays for itself.
@@ -44,6 +46,32 @@ class _DenseHits:
     ranking: list[PageKey]
     anchor: dict[int, int]  # page id -> char offset of its best chunk
     score: dict[int, float]  # page id -> best chunk similarity
+
+
+def subject_of(terms: list[str]) -> list[str]:
+    """What a picture should show: "diagram of a deadlock" -> deadlock."""
+    return [t for t in content_terms(terms) if t not in FIGURE_WORDS]
+
+
+def pick_figure(figures: list[tuple[str, BBox]], subject: list[str]) -> tuple[str, BBox] | None:
+    """The (caption, box) that fits `subject` best. Without a fitting caption, only a page's
+    sole figure is a safe guess."""
+
+    def fit(figure: tuple[str, BBox]) -> int:
+        words = figure[0].split()
+        return sum(any(matches_term(w, term) for w in words) for term in subject)
+
+    best = max(figures, key=fit, default=None)
+    return best if best and (fit(best) or len(figures) == 1) else None
+
+
+def _as_figure(result: Result, row: PageRow, caption: str, box: BBox) -> Result:
+    return replace(
+        result,
+        kind=ResultKind.FIGURE,
+        snippet=caption or result.snippet,
+        highlight=Highlight(boxes=(box,), page_size=(row.width, row.height)),
+    )
 
 
 class Searcher:
@@ -74,39 +102,58 @@ class Searcher:
             self._file_names(terms, scope, require_all=True),
             self._file_names(terms, scope, require_all=False),
         ]
-        fused = rrf(rankings, k=cfg.rrf_k, weights=cfg.weights)
+        weights = cfg.weights
+        wants_figure = not FIGURE_WORDS.isdisjoint(terms)
+        if wants_figure:
+            rankings.append(self._figure_pages(subject_of(terms), scope))
+            weights += (cfg.caption_weight,)
+        fused = rrf(rankings, k=cfg.rrf_k, weights=weights)
 
         rerank_n = cfg.rerank_n if self.reranker else 0
         want = max(limit, rerank_n)
         top = fused[:want]
         pages = self.store.page_rows([key[1] for key, _ in top if key[0] == "p"])
         file_rows = self.store.files_by_id([key[1] for key, _ in top if key[0] == "f"])
+        figures = self.store.page_figures(list(pages)) if wants_figure else {}
 
         results: list[Result] = []
         for (kind, item_id), score in top:
             if kind == "p" and (row := pages.get(item_id)):
-                results.append(
-                    Result(
-                        path=row.path,
-                        title=row.name,
-                        score=score,
-                        kind=ResultKind.IMAGE if is_image(row.path) else ResultKind.TEXT,
-                        page=row.page_no,
-                        chapter=row.chapter,
-                        snippet=make_snippet(
-                            row.text,
-                            terms,
-                            anchor=dense.anchor.get(item_id),
-                            max_words=cfg.snippet_words,
-                        ),
-                        extra={"dense": dense.score.get(item_id, 0.0)},
-                    )
-                )
+                result = self._page_result(row, terms, dense, score)
+                if (figure := pick_figure(figures.get(item_id, []), subject_of(terms))) is not None:
+                    result = _as_figure(result, row, *figure)
+                results.append(result)
             elif kind == "f" and (f := file_rows.get(item_id)):
                 results.append(Result(path=f.path, title=f.name, score=score, kind=ResultKind.FILE))
         if rerank_n:
             results = rerank(query, results, self.reranker, rerank_n)
         return results[:limit]
+
+    def _page_result(
+        self, row: PageRow, terms: list[str], dense: _DenseHits, score: float
+    ) -> Result:
+        return Result(
+            path=row.path,
+            title=row.name,
+            score=score,
+            kind=ResultKind.IMAGE if is_image(row.path) else ResultKind.TEXT,
+            page=row.page_no,
+            chapter=row.chapter,
+            snippet=make_snippet(
+                row.text,
+                terms,
+                anchor=dense.anchor.get(row.id),
+                max_words=self.config.snippet_words,
+            ),
+            extra={"dense": dense.score.get(row.id, 0.0)},
+        )
+
+    def _figure_pages(self, terms: list[str], scope: Scope | None) -> list[PageKey]:
+        match = to_match(terms)
+        if match is None:
+            return []
+        hits = self.store.search_captions_fts(match, self.config.caption_k, scope)
+        return [("p", pid) for pid in hits]
 
     def _keyword_pages(self, terms: list[str], scope: Scope | None) -> list[PageKey]:
         match = to_match(terms)
