@@ -1,4 +1,13 @@
-{"id":"Q001","query":"Find the page explaining TCP and UDP differences","expected_path":"REPLACE_WITH_PDF_PATH","expected_page":1}
-{"id":"Q002","query":"Find the explanation of blockchain and its main features","expected_path":"corpus/your_fintech_pdf.pdf"}
-{"id":"Q003","query":"Find the section explaining digital payments and UPI","expected_path":"corpus/your_fintech_pdf.pdf"}
-{"id":"Q004","query":"Find the risks and security challenges in FinTech","expected_path":"corpus/your_fintech_pdf.pdf"}
+{"id": "q001", "query": "do threads in a process share memory", "type": "text", "answers": [{"doc": "sample/operating-systems.pdf", "page": 1, "box": [345.6, 129.6, 381.6, 141.0]}]}
+{"id": "q002", "query": "round robin time slice quantum", "type": "text", "answers": [{"doc": "sample/operating-systems.pdf", "page": 2, "box": [136.8, 129.6, 194.4, 141.0]}]}
+{"id": "q003", "query": "four conditions needed for deadlock", "type": "text", "answers": [{"doc": "sample/operating-systems.pdf", "page": 3, "box": [86.4, 111.6, 144.0, 123.0]}]}
+{"id": "q004", "query": "what happens when a system swaps pages too much", "type": "text", "answers": [{"doc": "sample/operating-systems.pdf", "page": 4, "box": [230.4, 147.6, 288.0, 159.0]}]}
+{"id": "q005", "query": "difference between TCP and UDP", "type": "text", "answers": [{"doc": "sample/computer-networks.pdf", "page": 1, "box": [72.0, 111.6, 93.6, 123.0]}]}
+{"id": "q006", "query": "how a host name becomes an IP address", "type": "text", "answers": [{"doc": "sample/computer-networks.pdf", "page": 3, "box": [280.8, 111.6, 352.8, 123.0]}]}
+{"id": "q007", "query": "how plants make glucose from sunlight", "type": "text", "answers": [{"doc": "sample/plant-biology.pdf", "page": 1, "box": [108.0, 129.6, 158.4, 141.0]}]}
+{"id": "q008", "query": "why water moves up from the roots", "type": "text", "answers": [{"doc": "sample/plant-biology.pdf", "page": 2, "box": [417.6, 129.6, 453.6, 141.0]}]}
+{"id": "q009", "query": "how long until money doubles", "type": "text", "answers": [{"doc": "sample/personal-finance.pdf", "page": 2, "box": [460.8, 129.6, 511.2, 141.0]}]}
+{"id": "q010", "query": "does a higher deductible reduce what I pay", "type": "text", "answers": [{"doc": "sample/personal-finance.pdf", "page": 3, "box": [72.0, 129.6, 144.0, 141.0]}]}
+{"id": "q011", "query": "operating systems", "type": "filename", "answers": [{"doc": "sample/operating-systems.pdf"}]}
+{"id": "q012", "query": "computer networks", "type": "filename", "answers": [{"doc": "sample/computer-networks.pdf"}]}
+{"id": "q013", "query": "personal finance", "type": "filename", "answers": [{"doc": "sample/personal-finance.pdf"}]}
