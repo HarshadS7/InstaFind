@@ -53,7 +53,7 @@ def served(tmp_path):
     store.upsert_file(make_file(pdf.as_posix()))
     backend = RealBackend(store, VectorIndex(dim=64), HashingEmbedder(64))
     server = make_server(backend, port=0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     port = server.server_address[1]
 
     def get(path, headers=None):
@@ -111,7 +111,7 @@ def test_file_larger_than_one_chunk_streams_intact(tmp_path):
     store = Store()
     store.upsert_file(make_file(pdf.as_posix()))
     server = make_server(RealBackend(store, VectorIndex(dim=64), HashingEmbedder(64)), port=0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
     conn.request("GET", url(pdf))
     assert conn.getresponse().read() == big
