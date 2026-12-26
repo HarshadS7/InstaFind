@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from functools import lru_cache
 
 _WORD = re.compile(r"\S+")
 _STRIP = re.compile(r"^\W+|\W+$")
@@ -11,14 +13,40 @@ _MIN_ROOT = 3
 _MIN_PREFIX = 4  # "processes" matches "process", "waiting" matches "wait"
 
 
-def matches_term(word: str, term: str) -> bool:
-    """Same word up to its ending, roughly what the stemming in keyword search accepts."""
-    word = _STRIP.sub("", word.lower())
-    word, term = _root(word), _root(term)
-    if word == term:
-        return True
-    shared = min(len(word), len(term))
-    return shared >= _MIN_PREFIX and word[:shared] == term[:shared]
+class TermMatcher:
+    """Which query terms a word matches, up to its ending: roughly what the stemming in keyword
+    search accepts. A search tests every word on every result page, so the answers are kept."""
+
+    def __init__(self, terms: Iterable[str]) -> None:
+        self._roots = [_root(t) for t in terms]
+        self._heads = {r[:_MIN_ROOT] for r in self._roots}
+        self._seen: dict[str, tuple[int, ...]] = {}
+
+    def __call__(self, word: str) -> tuple[int, ...]:
+        """Indexes of the matching terms."""
+        hits = self._seen.get(word)
+        if hits is None:
+            hits = self._seen[word] = self._match(word.lower())
+        return hits
+
+    def _match(self, word: str) -> tuple[int, ...]:
+        if not (word[:1].isalnum() and word[-1:].isalnum()):
+            word = _STRIP.sub("", word)
+        if word[:_MIN_ROOT] not in self._heads:  # true for nearly every word
+            return ()
+        root = _root(word)
+        return tuple(i for i, term in enumerate(self._roots) if _same_root(root, term))
+
+
+@lru_cache(maxsize=8)
+def matcher_for(terms: tuple[str, ...]) -> TermMatcher:
+    """One matcher per query, shared by everything that looks at its results."""
+    return TermMatcher(terms)
+
+
+def _same_root(a: str, b: str) -> bool:
+    shared = min(len(a), len(b))
+    return a == b or (shared >= _MIN_PREFIX and a[:shared] == b[:shared])
 
 
 def _root(word: str) -> str:
@@ -28,18 +56,6 @@ def _root(word: str) -> str:
         return word
     doubled = root != word and root[-1] == root[-2] and root[-1] not in "lsz"
     return root[:-1] if doubled and len(root) > _MIN_ROOT else root
-
-
-def _term_hits(words: list[str], terms: list[str]) -> list[tuple[int, ...]]:
-    """For each word, the indexes of the query terms it matches. Pages repeat words, so cache."""
-    cache: dict[str, tuple[int, ...]] = {}
-    out = []
-    for word in words:
-        hit = cache.get(word)
-        if hit is None:
-            hit = cache[word] = tuple(i for i, t in enumerate(terms) if matches_term(word, t))
-        out.append(hit)
-    return out
 
 
 def _best_window(hits: list[tuple[int, ...]], n_terms: int, size: int) -> int | None:
@@ -84,7 +100,8 @@ def make_snippet(
     words = [(m.start(), m.end(), m.group()) for m in _WORD.finditer(text)]
     if not words:
         return ""
-    hits = _term_hits([w for _, _, w in words], terms)
+    match = matcher_for(tuple(terms))
+    hits = [match(w) for _, _, w in words]
     best_start = _best_window(hits, len(terms), max_words)
 
     if best_start is None:

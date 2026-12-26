@@ -12,7 +12,7 @@ from engine.readers.render import is_image
 from engine.search.fuse import rrf
 from engine.search.keyword import FIGURE_WORDS, content_terms, query_terms, to_match
 from engine.search.rerank import rerank
-from engine.search.snippet import make_snippet, matches_term
+from engine.search.snippet import make_snippet, matcher_for
 from engine.store.db import PageRow, Store
 from engine.store.vectors import VectorIndex
 
@@ -57,9 +57,10 @@ def pick_figure(figures: list[tuple[str, BBox]], subject: list[str]) -> tuple[st
     """The (caption, box) that fits `subject` best. Without a fitting caption, only a page's
     sole figure is a safe guess."""
 
+    match = matcher_for(tuple(subject))
+
     def fit(figure: tuple[str, BBox]) -> int:
-        words = figure[0].split()
-        return sum(any(matches_term(w, term) for w in words) for term in subject)
+        return len({term for word in figure[0].split() for term in match(word)})
 
     best = max(figures, key=fit, default=None)
     return best if best and (fit(best) or len(figures) == 1) else None

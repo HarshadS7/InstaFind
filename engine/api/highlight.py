@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from engine.contracts import Highlight, Word
 from engine.search.keyword import content_terms, query_terms
-from engine.search.snippet import matches_term
+from engine.search.snippet import matcher_for
 
 
 def query_highlight_terms(query: str) -> list[str]:
@@ -18,5 +18,6 @@ def highlight_words(
     """One box per word on the page that matches a query term, in reading order."""
     if not terms:
         return None
-    boxes = tuple(w.box for w in words if any(matches_term(w.text, t) for t in terms))
+    match = matcher_for(tuple(terms))
+    boxes = tuple(w.box for w in words if match(w.text))
     return Highlight(boxes=boxes, page_size=page_size) if boxes else None
