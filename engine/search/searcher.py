@@ -30,8 +30,9 @@ class SearchConfig:
     # Rerank the top N with a cross-encoder. Off by default: ~270 ms for 20 on a laptop CPU,
     # over the whole 200 ms budget. Turn on once the benchmark shows it pays for itself.
     rerank_n: int = 0
-    # Meaning-only hits below this cosine similarity are noise. Calibrate on the benchmark.
-    dense_min_similarity: float = 0.2
+    # Meaning-only hits below this cosine similarity are noise. With bge-small on the sample
+    # benchmark, right pages score 0.70 or more and unrelated ones mostly below 0.6.
+    dense_min_similarity: float = 0.55
     # A scoped search compares every chunk in scope, up to this many. That is exact, and quick for
     # the usual case of one open document.
     exact_chunks: int = 20_000

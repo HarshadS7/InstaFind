@@ -2,7 +2,7 @@ import pytest
 
 from engine.contracts import ResultKind, Scope
 from engine.index.indexer import Indexer
-from engine.search.searcher import Searcher
+from engine.search.searcher import SearchConfig, Searcher
 from engine.store.scope import in_scope, scope_filter
 from engine.store.vectors import VectorIndex
 from tests.fakes import HashingEmbedder
@@ -114,7 +114,8 @@ def test_find_in_one_document_is_not_crowded_out_by_the_rest(store):
     mine = make_file("C:/mine.pdf")
     text = "one long page of other words that mentions deadlock once"
     indexer.index_pages(mine, [make_page(mine.path, 1, text)])
-    searcher = Searcher(store, indexer.vectors, indexer.embedder)
+    config = SearchConfig(dense_min_similarity=0.0)
+    searcher = Searcher(store, indexer.vectors, indexer.embedder, config)
     hits = searcher.search("deadlock", Scope(paths=(mine.path,)), 10)
     assert [h.path for h in hits] == [mine.path]
     assert hits[0].extra["dense"] > 0
