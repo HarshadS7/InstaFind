@@ -16,6 +16,7 @@ bench/reports/*.local.*
 *.sqlite-*
 *.usearch
 /data/
+*.log
 
 # Editors / OS
 .vscode/
