@@ -10,11 +10,13 @@ from pathlib import Path
 
 from engine.api.backend import Settings, Status, TierProgress
 from engine.api.highlight import highlight_words, query_highlight_terms
-from engine.contracts import Result, ResultKind, Scope
+from engine.api.thumbs import ThumbnailCache
+from engine.contracts import ReadPages, Result, Scope
 from engine.index.indexer import Indexer
-from engine.index.scheduler import ReadPages, Scheduler
+from engine.index.scheduler import Scheduler
 from engine.models.base import TextEmbedder
 from engine.readers import READERS
+from engine.readers.render import can_render
 from engine.scan.watcher import FolderWatcher
 from engine.search.searcher import Searcher
 from engine.store.db import Store
@@ -38,12 +40,14 @@ class RealBackend:
         searcher: Searcher | None = None,
         scheduler: Scheduler | None = None,
         watcher: FolderWatcher | None = None,
+        thumbs: ThumbnailCache | None = None,
     ) -> None:
         self.store = store
         self.vectors = vectors
         self.embedder = embedder
         self.searcher = searcher or Searcher(store, vectors, embedder)
         self.scheduler = scheduler
+        self.thumbs = thumbs or ThumbnailCache()
         self._settings_path = settings_path
         self._settings = self._load_settings()
         self._lock = scheduler.indexer.lock if scheduler else threading.RLock()
@@ -57,21 +61,22 @@ class RealBackend:
         with self._lock:
             results = self.searcher.search(query, scope, limit)
             terms = query_highlight_terms(query)
-            results = [self._with_highlight(r, terms) for r in results]
+            results = [self._decorate(r, terms) for r in results]
         if self.scheduler:  # files the user is looking for get embedded first
             self.scheduler.boost(r.path for r in results)
         return results
 
-    def _with_highlight(self, result: Result, terms: list[str]) -> Result:
-        """Add word boxes to a text hit. Needs the lock held. Pages indexed without word
-        boxes (no reader yet, or scanned pages) simply get no highlight."""
-        if result.kind != ResultKind.TEXT or result.page is None:
+    def _decorate(self, result: Result, terms: list[str]) -> Result:
+        """Add what the app draws for a page: its thumbnail and boxes over the matched words.
+        Needs the lock held. Pages without word boxes simply get no highlight."""
+        if result.page is None:
             return result
         layout = self.store.page_layout(result.path, result.page)
         if layout is None:
             return result
-        words, page_size = layout
-        return replace(result, highlight=highlight_words(words, terms, page_size))
+        thumbnail = f"/thumb/{layout.page_id}" if can_render(result.path) else None
+        highlight = result.highlight or highlight_words(layout.words, terms, layout.page_size)
+        return replace(result, thumbnail=thumbnail, highlight=highlight)
 
     def status(self) -> Status:
         with self._lock:
@@ -94,6 +99,7 @@ class RealBackend:
 
     def set_settings(self, settings: Settings) -> Settings:
         with self._lock:
+            removed = set(self._settings.folders) - set(settings.folders)
             self._settings = Settings(list(settings.folders), settings.paused)
             self._save_settings()
             saved = Settings(list(self._settings.folders), self._settings.paused)
@@ -101,6 +107,8 @@ class RealBackend:
             self.scheduler.set_paused(saved.paused)
         if self.watcher:
             self.watcher.set_folders(saved.folders)
+        if removed:
+            self.thumbs.clear()  # don't keep pictures of files the user took out of the index
         return saved
 
     def open_pdf(self, path: str) -> None:
@@ -110,7 +118,12 @@ class RealBackend:
             self.scheduler.open_pdf(path)
 
     def thumbnail(self, thumb_id: int) -> bytes | None:
-        return None  # no thumbnail cache yet; results carry `thumbnail: null`
+        with self._lock:
+            page = self.store.page_rows([thumb_id]).get(thumb_id)
+            file = self.store.get_file(page.path) if page else None
+        if page is None or file is None:
+            return None
+        return self.thumbs.get(page.path, page.page_no, file.mtime)
 
     def resolve_file(self, path: str) -> Path | None:
         """Only files already in the index may be served, so the API can't read arbitrary paths."""
@@ -175,6 +188,7 @@ def open_engine(
         settings_path=data_dir / "settings.json",
         scheduler=scheduler,
         watcher=watcher,
+        thumbs=ThumbnailCache(data_dir / "thumbs"),
     )
     scheduler.start()
     watcher.start()

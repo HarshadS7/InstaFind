@@ -1,22 +1,26 @@
 from __future__ import annotations
 
+import io
 import json
 import time
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from engine.api.backend import Settings
 from engine.api.real import RealBackend
 from engine.api.routes import Api
+from engine.api.thumbs import ThumbnailCache
 from engine.contracts import ResultKind
 from engine.index.indexer import Indexer
 from engine.index.scheduler import Scheduler
+from engine.readers.pdf import read_pdf
 from engine.scan.watcher import FolderWatcher
 from engine.store.db import Store
 from engine.store.vectors import VectorIndex
 from tests.fakes import HashingEmbedder
-from tests.helpers import make_file, make_page
+from tests.helpers import make_file, make_page, make_pdf, text_at
 
 
 @pytest.fixture
@@ -54,7 +58,7 @@ def test_search_over_http_shape(backend):
     body = json.loads(response.body)
     assert response.status == 200
     assert body["results"][0]["page"] == 212
-    assert body["results"][0]["thumbnail"] is None
+    assert body["results"][0]["thumbnail"] == "/thumb/2"
 
 
 def test_status_counts_the_index(backend):
@@ -81,9 +85,24 @@ def test_corrupt_settings_fall_back_to_defaults(tmp_path):
     assert backend.get_settings() == Settings()
 
 
-def test_no_thumbnails_yet(backend):
-    assert backend.thumbnail(1) is None
-    assert Api(backend).handle("GET", "/thumb/1").status == 404
+def test_thumbnail_of_a_real_page(tmp_path):
+    pdf = tmp_path / "os.pdf"
+    pdf.write_bytes(make_pdf((text_at(50, 700, "a deadlock is a cycle"), "")))
+    store, embedder, vectors = Store(), HashingEmbedder(64), VectorIndex(dim=64)
+    Indexer(store, vectors, embedder).index_pages(make_file(str(pdf)), read_pdf(pdf))
+    backend = RealBackend(store, vectors, embedder, thumbs=ThumbnailCache(tmp_path / "thumbs"))
+
+    url = backend.search("deadlock", None, 5)[0].thumbnail
+    png = backend.thumbnail(int(url.removeprefix("/thumb/")))
+    with Image.open(io.BytesIO(png)) as image:
+        assert image.size == (192, 256)
+    pdf.unlink()  # served from the cache now
+    assert backend.thumbnail(int(url.removeprefix("/thumb/"))) == png
+
+
+def test_no_thumbnail_for_unknown_pages_or_missing_files(backend):
+    assert backend.thumbnail(999) is None
+    assert backend.thumbnail(1) is None  # C:/books/operating_systems.pdf doesn't exist
 
 
 def test_missing_model_gives_a_clear_error(tmp_path):

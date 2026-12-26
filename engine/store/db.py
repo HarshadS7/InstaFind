@@ -98,6 +98,13 @@ class PageRow:
     height: float
 
 
+@dataclass(frozen=True, slots=True)
+class PageLayout:
+    page_id: int
+    words: list[Word]
+    page_size: tuple[float, float]
+
+
 _FILE_COLS = "id, path, name, mtime, indexed_mtime, embedded_mtime"
 
 
@@ -302,19 +309,19 @@ class Store:
         )
         return {r[0]: PageRow(*r) for r in rows}
 
-    def page_layout(self, path: str, page_no: int) -> tuple[list[Word], tuple[float, float]] | None:
+    def page_layout(self, path: str, page_no: int) -> PageLayout | None:
         """Word boxes and page size of one page, or None if the page isn't indexed."""
         row = self.conn.execute(
             """
-            SELECT p.words, p.width, p.height FROM pages p JOIN files f ON f.id = p.file_id
+            SELECT p.id, p.words, p.width, p.height FROM pages p JOIN files f ON f.id = p.file_id
             WHERE f.path = ? AND p.page_no = ?
             """,
             (path, page_no),
         ).fetchone()
         if row is None:
             return None
-        words = [Word(w[0], (w[1], w[2], w[3], w[4])) for w in json.loads(row[0])]
-        return words, (row[1], row[2])
+        words = [Word(w[0], (w[1], w[2], w[3], w[4])) for w in json.loads(row[1])]
+        return PageLayout(row[0], words, (row[2], row[3]))
 
     # ---------- keyword search ----------
 

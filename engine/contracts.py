@@ -5,6 +5,7 @@ Every workstream builds against these types, so change them only by agreement.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -30,6 +31,10 @@ class PageRecord:
     image_boxes: tuple[BBox, ...] = ()
     has_text_layer: bool = True
     chapter: str | None = None
+
+
+ReadPages = Callable[[str], Iterable[PageRecord]]
+"""A reader (contract 4.1): file path -> its pages."""
 
 
 @dataclass(frozen=True, slots=True)
