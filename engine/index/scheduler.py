@@ -17,7 +17,6 @@ from __future__ import annotations
 import heapq
 import itertools
 import logging
-import os
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
@@ -27,6 +26,7 @@ from enum import IntEnum
 from engine.contracts import FileRecord, PageRecord, ScanEvent, ScanEventKind
 from engine.index.indexer import Indexer
 from engine.index.power import Conditions, heavy_work_allowed, system_conditions
+from engine.scan.records import file_record
 
 log = logging.getLogger(__name__)
 
@@ -56,17 +56,6 @@ class Job:
     @property
     def key(self) -> tuple[JobKind, str]:
         return self.kind, self.path
-
-
-def file_record(path: str) -> FileRecord | None:
-    """Stat a file into a FileRecord, or None if it no longer exists."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    name = os.path.basename(path)
-    ext = os.path.splitext(name)[1].lstrip(".").lower()
-    return FileRecord(path, name, ext, st.st_size, st.st_mtime, os.path.dirname(path))
 
 
 class Scheduler:
@@ -113,17 +102,19 @@ class Scheduler:
             self._consider(file, Priority.NORMAL)
         self._remove_all(p for p in self._known_under(folder) if p not in seen)
 
-    def drop_folder(self, folder: str) -> None:
-        """The user stopped indexing `folder`: forget everything in it."""
-        self._remove_all(self._known_under(folder))
+    def drop_folder(self, folder: str, keep: Iterable[str] = ()) -> None:
+        """The user stopped indexing `folder`: forget everything in it, except what lies in a
+        `keep` folder (one of the two can contain the other)."""
+        kept = {path for other in keep for path in self._known_under(other)}
+        self._remove_all(p for p in self._known_under(folder) if p not in kept)
 
     def handle(self, event: ScanEvent) -> None:
         """One change reported by the file watcher (contract 4.2)."""
         if event.kind == ScanEventKind.MOVED and event.old_path:
             self._remove_all([event.old_path])
         file = None if event.kind == ScanEventKind.DELETED else file_record(event.path)
-        if file is None:
-            self._remove_all([event.path])
+        if file is None:  # Windows doesn't say whether it was a file or a whole folder
+            self._remove_all([event.path, *self._known_under(event.path)])
         else:
             self._consider(file, Priority.NORMAL)
 
@@ -155,6 +146,11 @@ class Scheduler:
     def pending(self) -> int:
         with self._cv:
             return len(self._jobs)
+
+    def pending_reads(self) -> int:
+        """Files waiting to be read (tier 1)."""
+        with self._cv:
+            return sum(kind == JobKind.TEXT for kind, _ in self._jobs)
 
     def start(self) -> None:
         if self._thread is None:

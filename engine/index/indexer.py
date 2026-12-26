@@ -49,6 +49,9 @@ class Indexer:
     def add_file(self, file: FileRecord) -> int:
         """Tier 0: record the file so its name is searchable. Returns the file id."""
         with self.lock:
+            row = self.store.get_file(file.path)
+            if row is not None and row.mtime == file.mtime:
+                return row.id  # a rescan of a big folder is mostly unchanged files
             return self.store.upsert_file(file)
 
     def index_pages(

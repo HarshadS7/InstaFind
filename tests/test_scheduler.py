@@ -5,7 +5,8 @@ import pytest
 
 from engine.contracts import ScanEvent, ScanEventKind
 from engine.index.indexer import Indexer
-from engine.index.scheduler import Scheduler, file_record
+from engine.index.scheduler import Scheduler
+from engine.scan.records import file_record
 from engine.store.vectors import VectorIndex
 from tests.fakes import HashingEmbedder
 from tests.helpers import make_file, make_page

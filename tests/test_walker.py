@@ -1,6 +1,6 @@
 import pytest
 
-from engine.scan.walker import walk_files
+from engine.scan.walker import is_skipped, walk_files
 
 
 def test_finds_files_in_subfolders(tmp_path):
@@ -28,5 +28,20 @@ def test_skips_folders(tmp_path):
 
 
 def test_invalid_folder_raises(tmp_path):
-    with pytest.raises(ValueError):
+    with pytest.raises(NotADirectoryError):
         list(walk_files(tmp_path / "does_not_exist"))
+
+
+def test_leaves_out_what_users_never_search_for(tmp_path):
+    for skipped in (".git", "node_modules", "AppData"):
+        (tmp_path / skipped).mkdir()
+        (tmp_path / skipped / "x.txt").write_text("hi")
+    (tmp_path / "~$essay.docx").write_text("lock file")
+    (tmp_path / "essay.docx").write_text("hi")
+    assert [r.name for r in walk_files(tmp_path)] == ["essay.docx"]
+
+
+def test_is_skipped_judges_only_the_part_below_the_root(tmp_path):
+    root = str(tmp_path / "AppData" / "mine")
+    assert not is_skipped(str(tmp_path / "AppData" / "mine" / "a.txt"), root)
+    assert is_skipped(str(tmp_path / "AppData" / "mine" / "node_modules" / "a.txt"), root)
