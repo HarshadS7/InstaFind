@@ -2,7 +2,8 @@ import pytest
 
 from engine.contracts import ResultKind, Scope
 from engine.index.indexer import Indexer
-from engine.search.searcher import Searcher, in_scope
+from engine.search.searcher import Searcher
+from engine.store.scope import in_scope, scope_filter
 from engine.store.vectors import VectorIndex
 from tests.fakes import HashingEmbedder
 from tests.helpers import make_file, make_page
@@ -87,3 +88,33 @@ def test_reranker_reorders_head(store, searcher):
         store, searcher.vectors, searcher.embedder, SearchConfig(rerank_n=5), ReverseReranker()
     ).search("processes enzymes")
     assert ranked[0].title == "biology.pdf" and "rerank" in ranked[0].extra
+
+
+def test_in_scope_and_its_sql_version_agree(store):
+    paths = ["C:\\Notes\\a.pdf", "C:/notesX/a.pdf", "C:/Notes/sub/É.docx", "D:/b.pdf"]
+    for path in paths:
+        store.upsert_file(make_file(path))
+    for scope in (
+        None,
+        Scope(folders=("c:/notes/",)),
+        Scope(folders=("C:\\Notes", "D:/")),
+        Scope(paths=("c:/notes/SUB/é.docx",)),
+        Scope(exts=(".PDF",), folders=("C:/",)),
+    ):
+        where, params = scope_filter(scope)
+        rows = store.conn.execute(f"SELECT path FROM files f WHERE {where}", params)
+        assert {r[0] for r in rows} == {p for p in paths if in_scope(p, scope)}
+
+
+def test_find_in_one_document_is_not_crowded_out_by_the_rest(store):
+    indexer = Indexer(store, VectorIndex(dim=64), HashingEmbedder(64))
+    for n in range(5):
+        file = make_file(f"C:/lib/{n}.pdf")
+        indexer.index_pages(file, [make_page(file.path, p, "deadlock " * 9) for p in range(1, 40)])
+    mine = make_file("C:/mine.pdf")
+    text = "one long page of other words that mentions deadlock once"
+    indexer.index_pages(mine, [make_page(mine.path, 1, text)])
+    searcher = Searcher(store, indexer.vectors, indexer.embedder)
+    hits = searcher.search("deadlock", Scope(paths=(mine.path,)), 10)
+    assert [h.path for h in hits] == [mine.path]
+    assert hits[0].extra["dense"] > 0

@@ -8,7 +8,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from engine.contracts import FileRecord, PageRecord, Word
+from engine.contracts import FileRecord, PageRecord, Scope, Word
+from engine.store.scope import norm_path, scope_filter
 
 SCHEMA_VERSION = 2
 
@@ -116,6 +117,7 @@ class Store:
     def __init__(self, path: str | Path = ":memory:") -> None:
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.create_function("norm_path", 1, norm_path, deterministic=True)
         if str(path) != ":memory:":
             self.conn.execute("PRAGMA journal_mode = WAL")
             self.conn.execute("PRAGMA synchronous = NORMAL")
@@ -276,6 +278,18 @@ class Store:
         )
         return {r[0]: (r[1], r[2], r[3]) for r in rows}
 
+    def chunk_ids_in(self, scope: Scope, limit: int) -> list[int]:
+        """Up to `limit` chunk ids from the files in `scope`."""
+        where, params = scope_filter(scope)
+        rows = self.conn.execute(
+            f"""
+            SELECT c.id FROM files f JOIN pages p ON p.file_id = f.id
+            JOIN chunks c ON c.page_id = p.id WHERE {where} LIMIT ?
+            """,
+            (*params, limit),
+        )
+        return [r[0] for r in rows]
+
     def page_rows(self, page_ids: Sequence[int]) -> dict[int, PageRow]:
         rows = self._select_in(
             """
@@ -304,24 +318,31 @@ class Store:
 
     # ---------- keyword search ----------
 
-    def search_pages_fts(self, match: str, limit: int) -> list[tuple[int, float]]:
+    def search_pages_fts(
+        self, match: str, limit: int, scope: Scope | None = None
+    ) -> list[tuple[int, float]]:
         """Pages matching an FTS5 expression, best first, as (page id, bm25)."""
-        return self.conn.execute(
-            """
-            SELECT rowid, bm25(pages_fts, 1.0, 0.5) AS score FROM pages_fts
-            WHERE pages_fts MATCH ? ORDER BY score LIMIT ?
-            """,
-            (match, limit),
-        ).fetchall()
+        join = "JOIN pages p ON p.id = pages_fts.rowid JOIN files f ON f.id = p.file_id"
+        return self._search_fts("pages_fts", "1.0, 0.5", join, match, limit, scope)
 
-    def search_files_fts(self, match: str, limit: int) -> list[tuple[int, float]]:
+    def search_files_fts(
+        self, match: str, limit: int, scope: Scope | None = None
+    ) -> list[tuple[int, float]]:
         """Files whose name or folder match, best first, as (file id, bm25)."""
+        join = "JOIN files f ON f.id = files_fts.rowid"
+        return self._search_fts("files_fts", "1.0, 0.3", join, match, limit, scope)
+
+    def _search_fts(
+        self, table: str, weights: str, join: str, match: str, limit: int, scope: Scope | None
+    ) -> list[tuple[int, float]]:
+        """`join` links a match to its file (as `f`) and is only paid for when there is a scope."""
+        where, params = scope_filter(scope)
         return self.conn.execute(
-            """
-            SELECT rowid, bm25(files_fts, 1.0, 0.3) AS score FROM files_fts
-            WHERE files_fts MATCH ? ORDER BY score LIMIT ?
+            f"""
+            SELECT {table}.rowid, bm25({table}, {weights}) AS score FROM {table}
+            {join if scope else ""} WHERE {table} MATCH ? AND {where} ORDER BY score LIMIT ?
             """,
-            (match, limit),
+            (match, *params, limit),
         ).fetchall()
 
     # ---------- stats ----------

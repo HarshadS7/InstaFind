@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 from usearch.index import Index
 
+from engine.models.base import l2_normalize
+
 
 class VectorIndex:
     """Cosine-similarity index keyed by chunk id. Vectors are stored as int8."""
@@ -40,6 +42,20 @@ class VectorIndex:
             (int(key), 1.0 - float(dist))
             for key, dist in zip(matches.keys, matches.distances, strict=True)
         ]
+
+    def search_among(
+        self, vector: np.ndarray, keys: Sequence[int], k: int
+    ) -> list[tuple[int, float]]:
+        """Like `search`, but compares the vector with exactly these chunks."""
+        wanted = np.asarray(keys, dtype=np.uint64)
+        if len(wanted):
+            wanted = wanted[self._index.contains(wanted)]
+        if not len(wanted):
+            return []
+        candidates = l2_normalize(np.asarray(self._index.get(wanted, "f32")))
+        scores = candidates @ l2_normalize(np.asarray(vector, dtype=np.float32)[None])[0]
+        best = np.argsort(-scores, kind="stable")[:k]
+        return [(int(wanted[i]), float(scores[i])) for i in best]
 
     def save(self) -> None:
         if self.path is None:

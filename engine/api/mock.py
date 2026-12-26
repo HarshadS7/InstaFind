@@ -8,7 +8,7 @@ from pathlib import Path
 
 from engine.api.backend import Settings, Status, TierProgress
 from engine.contracts import Highlight, Result, ResultKind, Scope
-from engine.search.searcher import in_scope
+from engine.store.scope import in_scope
 
 _PAGE = (595.0, 842.0)  # A4 in PDF points
 
