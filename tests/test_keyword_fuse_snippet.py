@@ -75,6 +75,8 @@ def test_matches_term_accepts_the_endings_keyword_search_does():
         ("Processes,", "process"),
         ("scheduled", "scheduling"),
         ("waiting", "wait"),
+        ("dogs", "dog"),
+        ("running", "run"),
     ]:
         assert matches_term(word, term), (word, term)
     for word, term in [("process", "procedure"), ("ring", "string"), ("class", "clause")]:
