@@ -55,13 +55,15 @@ class Indexer:
         self.ocr = ocr
         self.lock = lock if lock is not None else threading.RLock()
 
-    def add_file(self, file: FileRecord) -> int:
-        """Tier 0: record the file so its name is searchable. Returns the file id."""
+    def add_files(self, files: Sequence[FileRecord]) -> None:
+        """Tier 0: record the files so their names are searchable."""
         with self.lock:
-            row = self.store.get_file(file.path)
-            if row is not None and row.mtime == file.mtime:
-                return row.id  # a rescan of a big folder is mostly unchanged files
-            return self.store.upsert_file(file)
+            known = self.store.file_mtimes([f.path for f in files])
+            # A rescan of a big folder is mostly unchanged files.
+            self.store.upsert_files(f for f in files if known.get(f.path) != f.mtime)
+
+    def add_file(self, file: FileRecord) -> None:
+        self.add_files([file])
 
     def index_pages(
         self, file: FileRecord, pages: Iterable[PageRecord], *, embed: bool = True

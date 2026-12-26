@@ -20,7 +20,7 @@ import itertools
 import logging
 import threading
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -30,6 +30,8 @@ from engine.index.power import Conditions, heavy_work_allowed, system_conditions
 from engine.scan.records import file_record
 
 log = logging.getLogger(__name__)
+
+_SCAN_BATCH = 500  # files recorded per database transaction
 
 
 class Priority(IntEnum):
@@ -96,9 +98,9 @@ class Scheduler:
     def sync(self, folder: str, files: Iterable[FileRecord]) -> None:
         """A full scan of `folder`: queue new or changed files, remove vanished ones."""
         seen = set()
-        for file in files:
-            seen.add(file.path)
-            self._consider(file, Priority.NORMAL)
+        for batch in itertools.batched(files, _SCAN_BATCH):
+            seen.update(file.path for file in batch)
+            self._consider(batch, Priority.NORMAL)
         self._remove_all(p for p in self._known_under(folder) if p not in seen)
 
     def drop_folder(self, folder: str, keep: Iterable[str] = ()) -> None:
@@ -115,7 +117,7 @@ class Scheduler:
         if file is None:  # Windows doesn't say whether it was a file or a whole folder
             self._remove_all([event.path, *self._known_under(event.path)])
         else:
-            self._consider(file, Priority.NORMAL)
+            self._consider([file], Priority.NORMAL)
 
     def open_pdf(self, path: str) -> None:
         """The user opened this file: read and embed it ahead of everything else."""
@@ -123,7 +125,7 @@ class Scheduler:
         if file is not None:
             with self._cv:
                 self._opened.add(path)
-            self._consider(file, Priority.OPENED)
+            self._consider([file], Priority.OPENED)
 
     def boost(self, paths: Iterable[str]) -> None:
         """Files that just appeared in results: embed them soon so meaning search finds them."""
@@ -181,8 +183,13 @@ class Scheduler:
 
     # ---------- queue ----------
 
-    def _consider(self, file: FileRecord, priority: Priority) -> None:
-        self.indexer.add_file(file)  # tier 0 right away: cheap, makes the name searchable
+    def _consider(self, files: Sequence[FileRecord], priority: Priority) -> None:
+        self.indexer.add_files(files)  # tier 0 right away: cheap, makes the names searchable
+        for file in files:
+            self._enqueue_missing(file, priority)
+
+    def _enqueue_missing(self, file: FileRecord, priority: Priority) -> None:
+        """Queue whatever the index still lacks for this file."""
         readable = file.ext.lower() in self.readers and self._failed.get(file.path) != file.mtime
         if readable and self.indexer.needs_indexing(file):
             self._enqueue(Job(JobKind.TEXT, file.path, file), priority)

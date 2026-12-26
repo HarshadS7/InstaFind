@@ -111,6 +111,7 @@ END;
 
 # Kept apart from the tables: on an old database the columns exist only after `_migrate`.
 _INDEXES = """
+CREATE INDEX IF NOT EXISTS files_norm_path ON files(norm_path(path));  -- for path scopes
 CREATE INDEX IF NOT EXISTS pages_embedded ON pages(embedded);
 CREATE INDEX IF NOT EXISTS pages_scanned ON pages(needs_ocr, file_id) WHERE has_text_layer = 0;
 """
@@ -199,25 +200,32 @@ class Store:
     # ---------- files ----------
 
     def upsert_file(self, rec: FileRecord) -> int:
-        row = self.conn.execute(
-            """
-            INSERT INTO files(path, name, ext, size, mtime, folder)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(path) DO UPDATE SET
-                name = excluded.name, ext = excluded.ext, size = excluded.size,
-                mtime = excluded.mtime, folder = excluded.folder
-            RETURNING id
-            """,
-            (rec.path, rec.name, rec.ext.lower(), rec.size, rec.mtime, rec.folder),
-        ).fetchone()
-        self.conn.commit()
-        return row[0]
+        self.upsert_files([rec])
+        return self.conn.execute("SELECT id FROM files WHERE path = ?", (rec.path,)).fetchone()[0]
+
+    def upsert_files(self, records: Iterable[FileRecord]) -> None:
+        """Add or update files in one transaction, which is far quicker than one each."""
+        with self.conn:
+            self.conn.executemany(
+                """
+                INSERT INTO files(path, name, ext, size, mtime, folder)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET
+                    name = excluded.name, ext = excluded.ext, size = excluded.size,
+                    mtime = excluded.mtime, folder = excluded.folder
+                """,
+                [(r.path, r.name, r.ext.lower(), r.size, r.mtime, r.folder) for r in records],
+            )
 
     def get_file(self, path: str) -> FileRow | None:
         row = self.conn.execute(
             f"SELECT {_FILE_COLS} FROM files WHERE path = ?", (path,)
         ).fetchone()
         return FileRow(*row) if row else None
+
+    def file_mtimes(self, paths: Sequence[str]) -> dict[str, float]:
+        """Path -> last recorded mtime. Unknown paths are left out."""
+        return dict(self._select_in("SELECT path, mtime FROM files WHERE path IN ({})", paths))
 
     def files_by_id(self, ids: Sequence[int]) -> dict[int, FileRow]:
         rows = self._select_in(f"SELECT {_FILE_COLS} FROM files WHERE id IN ({{}})", ids)
@@ -496,7 +504,7 @@ class Store:
             )
         ]
 
-    def _select_in(self, sql: str, ids: Sequence[int]) -> list[tuple]:
+    def _select_in(self, sql: str, ids: Sequence[int | str]) -> list[tuple]:
         if not ids:
             return []
         placeholders = ",".join("?" * len(ids))
