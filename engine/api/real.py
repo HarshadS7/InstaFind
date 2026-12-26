@@ -15,6 +15,7 @@ from engine.contracts import ReadPages, Result, Scope
 from engine.index.indexer import Indexer
 from engine.index.scheduler import Scheduler
 from engine.models.base import TextEmbedder
+from engine.models.ocr import RapidOcr
 from engine.readers import READERS
 from engine.readers.render import can_render
 from engine.scan.watcher import FolderWatcher
@@ -82,7 +83,7 @@ class RealBackend:
         with self._lock:
             counts = self.store.counts()
         unread = self.scheduler.pending_reads() if self.scheduler else 0
-        read = counts["indexed_files"]
+        read, scanned = counts["indexed_files"], counts["scanned_pages"]
         return Status(
             files=counts["files"],
             pages=counts["pages"],
@@ -90,6 +91,7 @@ class RealBackend:
                 TierProgress("files", counts["files"], counts["files"]),
                 TierProgress("text", read, read + unread),  # many files have no text to read
                 TierProgress("meaning", counts["embedded_pages"], counts["pages"]),
+                TierProgress("ocr", scanned - counts["unread_scans"], scanned),
             ),
         )
 
@@ -179,7 +181,7 @@ def open_engine(
     embedder = OnnxTextEmbedder(model_dir)
     store = Store(data_dir / "instafind.sqlite")
     vectors = VectorIndex(embedder.dim, data_dir / "vectors.usearch")
-    scheduler = Scheduler(Indexer(store, vectors, embedder), readers)
+    scheduler = Scheduler(Indexer(store, vectors, embedder, ocr=RapidOcr()), readers)
     watcher = FolderWatcher(scheduler)
     backend = RealBackend(
         store,

@@ -1,12 +1,13 @@
-"""Write documents into the store: keyword index (tier 1) and chunk embeddings (tier 2).
+"""Write documents into the store: keyword index (tier 1), chunk embeddings and OCR (tier 2).
 
-Embedding is the slow part (seconds per file), so it runs outside `lock`; only the quick store
-and vector writes hold it. Pass the same lock the search side uses so writes never interleave
-with a query.
+Embedding and OCR are the slow parts (seconds per file or page), so they run outside `lock`; only
+the quick store and vector writes hold it. Pass the same lock the search side uses so writes never
+interleave with a query.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
@@ -14,11 +15,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from engine.contracts import FileRecord, PageRecord
+from engine.contracts import FileRecord, PageRecord, Word
 from engine.index.chunking import chunk_spans
-from engine.models.base import TextEmbedder
+from engine.models.base import PageOcr, TextEmbedder
+from engine.readers.render import render_page
 from engine.store.db import Store
 from engine.store.vectors import VectorIndex
+
+log = logging.getLogger(__name__)
+
+OCR_SIDE = 1754  # pixels for the longer side: an A4 page at 150 dpi
 
 Chunker = Callable[[str], list[tuple[int, int]]]
 
@@ -37,6 +43,7 @@ class Indexer:
         embedder: TextEmbedder,
         chunker: Chunker = chunk_spans,
         lock: AbstractContextManager | None = None,
+        ocr: PageOcr | None = None,
     ) -> None:
         if vectors.dim != embedder.dim:
             raise ValueError(f"vector index dim {vectors.dim} != embedder dim {embedder.dim}")
@@ -44,6 +51,7 @@ class Indexer:
         self.vectors = vectors
         self.embedder = embedder
         self.chunker = chunker
+        self.ocr = ocr
         self.lock = lock if lock is not None else threading.RLock()
 
     def add_file(self, file: FileRecord) -> int:
@@ -106,6 +114,23 @@ class Indexer:
                 break
         return done
 
+    def ocr_next(self, path: str) -> int | None:
+        """Tier 2: read the file's next scanned page with OCR. Returns the scans still waiting,
+        or None if nothing was done (as in `embed_next`)."""
+        with self.lock:
+            row = self.store.get_file(path)
+            scan = self.store.next_scan(row.id) if row and self.ocr else None
+        if scan is None:
+            return None
+        page_id, page_no, page_size = scan
+        text, words = self._recognize(path, page_no, page_size)
+        with self.lock:
+            now = self.store.get_file(path)
+            if now is None or now.indexed_mtime != row.indexed_mtime:
+                return None
+            self.store.set_ocr_text(page_id, text, words)
+            return self.store.count_scans(now.id)
+
     def remove_file(self, path: str) -> None:
         with self.lock:
             self.vectors.remove(self.store.delete_file(path))
@@ -124,12 +149,34 @@ class Indexer:
             and (row.embedded_mtime != row.indexed_mtime)
         )
 
+    def needs_ocr(self, path: str) -> bool:
+        with self.lock:
+            row = self.store.get_file(path)
+            return bool(self.ocr and row and self.store.count_scans(row.id))
+
     def maintain(self) -> None:
         """Compact the keyword index and persist the vector index. Run when idle."""
         with self.lock:
             self.store.optimize()
             if self.vectors.path is not None:
                 self.vectors.save()
+
+    def _recognize(
+        self, path: str, page_no: int, page_size: tuple[float, float]
+    ) -> tuple[str, list[Word]]:
+        """OCR one page, with word boxes scaled from pixels to page units. A page that can't be
+        read counts as empty, so it doesn't hold up the pages after it."""
+        try:
+            image = render_page(path, page_no, OCR_SIDE)
+            text, words = self.ocr.read(image)
+        except Exception:
+            log.exception("OCR failed on page %d of %s", page_no, path)
+            return "", []
+        sx, sy = page_size[0] / image.width, page_size[1] / image.height
+        return text, [
+            Word(w.text, (w.box[0] * sx, w.box[1] * sy, w.box[2] * sx, w.box[3] * sy))
+            for w in words
+        ]
 
     def _prepare(self, texts: Sequence[str]) -> _Prepared:
         spans = [self.chunker(text) for text in texts]

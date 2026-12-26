@@ -18,7 +18,7 @@ from bench.harness import run_benchmark  # noqa: E402
 from bench.queries import QueryError, check_documents, load_queries  # noqa: E402
 from bench.report import save, to_markdown  # noqa: E402
 from engine.api.real import TEXT_MODEL  # noqa: E402
-from engine.index.scheduler import ReadPages  # noqa: E402
+from engine.contracts import ReadPages  # noqa: E402
 
 BENCH = ROOT / "bench"
 

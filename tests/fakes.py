@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
+from engine.contracts import Word
 from engine.models.base import l2_normalize
 
 _TOKEN = re.compile(r"[a-z0-9]+")
@@ -33,3 +34,20 @@ class HashingEmbedder:
             for token in _TOKEN.findall(text.lower()):
                 out[row, zlib.crc32(token[:5].encode()) % self.dim] += 1.0
         return l2_normalize(out)
+
+
+class FakeOcr:
+    """Reads the same words, laid out over the left half of the picture, from every page."""
+
+    def __init__(self, text: str = "handwritten banker algorithm", fail: bool = False) -> None:
+        self.text, self.fail = text, fail
+        self.closed = False
+
+    def read(self, image):
+        if self.fail:
+            raise ValueError("unreadable")
+        box = (0.0, 0.0, image.width / 2, image.height / 2)
+        return self.text, tuple(Word(word, box) for word in self.text.split())
+
+    def close(self) -> None:
+        self.closed = True

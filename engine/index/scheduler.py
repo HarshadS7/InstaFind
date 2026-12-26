@@ -6,10 +6,11 @@ changes) and from searches (`boost`). One worker thread runs it in priority orde
   OPENED      the PDF the user just opened, and removals of deleted files
   SEARCHED    files that showed up in search results but aren't embedded yet
   NORMAL      reading new or changed files (tier 1, keyword index), newest first
-  BACKGROUND  embedding everything else (tier 2), only when plugged in or the user is idle
+  BACKGROUND  embedding and OCR for everything else (tier 2), only when plugged in or the user
+              is idle
 
-Pausing stops everything except OPENED work. Embedding runs a few pages per step, so a newly
-opened PDF never waits behind a whole book.
+Pausing stops everything except OPENED work. Embedding and OCR run a few pages per step, so a
+newly opened PDF never waits behind a whole book.
 """
 
 from __future__ import annotations
@@ -19,19 +20,16 @@ import itertools
 import logging
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import IntEnum
 
-from engine.contracts import FileRecord, PageRecord, ScanEvent, ScanEventKind
+from engine.contracts import FileRecord, ReadPages, ScanEvent, ScanEventKind
 from engine.index.indexer import Indexer
 from engine.index.power import Conditions, heavy_work_allowed, system_conditions
 from engine.scan.records import file_record
 
 log = logging.getLogger(__name__)
-
-ReadPages = Callable[[str], Iterable[PageRecord]]
-"""A reader (contract 4.1): file path -> its pages."""
 
 
 class Priority(IntEnum):
@@ -45,6 +43,7 @@ class JobKind(IntEnum):
     REMOVE = 0
     TEXT = 1
     EMBED = 2
+    OCR = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,11 +186,19 @@ class Scheduler:
         readable = file.ext.lower() in self.readers and self._failed.get(file.path) != file.mtime
         if readable and self.indexer.needs_indexing(file):
             self._enqueue(Job(JobKind.TEXT, file.path, file), priority)
-        elif self.indexer.needs_embedding(file.path):
-            self._enqueue(Job(JobKind.EMBED, file.path), self._embed_priority(file.path, priority))
+        else:
+            self._enqueue_deep(file.path, priority)
 
-    def _embed_priority(self, path: str, asked: Priority) -> Priority:
-        """Opened files embed first; reading a file never makes embedding it urgent."""
+    def _enqueue_deep(self, path: str, priority: Priority) -> None:
+        """Queue the slow work (tier 2) the file still needs."""
+        priority = self._deep_priority(path, priority)
+        if self.indexer.needs_embedding(path):
+            self._enqueue(Job(JobKind.EMBED, path), priority)
+        if self.indexer.needs_ocr(path):
+            self._enqueue(Job(JobKind.OCR, path), priority)
+
+    def _deep_priority(self, path: str, asked: Priority) -> Priority:
+        """Opened files go first; reading a file never makes the slow work on it urgent."""
         if path in self._opened:
             return Priority.OPENED
         return asked if asked <= Priority.SEARCHED else Priority.BACKGROUND
@@ -201,11 +208,11 @@ class Scheduler:
             return self.indexer.store.paths_under(folder)
 
     def _remove_all(self, paths: Iterable[str]) -> None:
-        """Queue removals, and cancel queued reads and embeds of those paths."""
+        """Queue removals, and cancel other queued work on those paths."""
         for path in paths:
             with self._cv:
-                self._jobs.pop((JobKind.TEXT, path), None)  # heap entries go stale
-                self._jobs.pop((JobKind.EMBED, path), None)
+                for kind in (JobKind.TEXT, JobKind.EMBED, JobKind.OCR):
+                    self._jobs.pop((kind, path), None)  # heap entries go stale
                 self._opened.discard(path)
             self._enqueue(Job(JobKind.REMOVE, path), Priority.OPENED)
 
@@ -257,6 +264,8 @@ class Scheduler:
                 self.indexer.remove_file(job.path)
             elif job.kind == JobKind.TEXT:
                 self._read(job)
+            elif job.kind == JobKind.OCR:
+                self._ocr_step(priority, job)
             else:
                 self._embed_step(priority, job)
             self.stats[job.kind.name.lower()] += 1
@@ -275,13 +284,22 @@ class Scheduler:
         pages = self.readers[job.file.ext.lower()](job.path)
         self.indexer.index_pages(job.file, pages, embed=False)
         self._failed.pop(job.path, None)
-        embed = Job(JobKind.EMBED, job.path)
-        self._enqueue(embed, self._embed_priority(job.path, Priority.BACKGROUND))
+        self._enqueue_deep(job.path, Priority.BACKGROUND)
 
     def _embed_step(self, priority: Priority, job: Job) -> None:
         if self.indexer.embed_next(job.path, self.embed_batch_pages):
             # More pages wait: requeue, so more urgent work can run in between.
-            self._enqueue(job, self._embed_priority(job.path, priority))
+            self._enqueue(job, self._deep_priority(job.path, priority))
+
+    def _ocr_step(self, priority: Priority, job: Job) -> None:
+        if self.indexer.ocr_next(job.path):
+            self._enqueue(job, self._deep_priority(job.path, priority))
+            return
+        self._enqueue_deep(job.path, priority)  # the text just read needs embedding
+        with self._cv:
+            more = any(kind == JobKind.OCR for kind, _ in self._jobs)
+        if not more and self.indexer.ocr:
+            self.indexer.ocr.close()
 
     def _loop(self) -> None:
         while True:

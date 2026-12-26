@@ -11,7 +11,7 @@ from pathlib import Path
 from engine.contracts import FileRecord, PageRecord, Scope, Word
 from engine.store.scope import norm_path, scope_filter
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS pages (
     words          TEXT NOT NULL DEFAULT '[]',
     image_boxes    TEXT NOT NULL DEFAULT '[]',
     embedded       INTEGER NOT NULL DEFAULT 0,  -- chunks written to the vector index
+    needs_ocr      INTEGER NOT NULL DEFAULT 0,  -- no text layer, and not read by OCR yet
     UNIQUE (file_id, page_no)
 );
 
@@ -63,6 +64,11 @@ CREATE TRIGGER IF NOT EXISTS pages_ad AFTER DELETE ON pages BEGIN
     INSERT INTO pages_fts(pages_fts, rowid, text, chapter)
     VALUES ('delete', old.id, old.text, old.chapter);
 END;
+CREATE TRIGGER IF NOT EXISTS pages_au AFTER UPDATE OF text ON pages BEGIN
+    INSERT INTO pages_fts(pages_fts, rowid, text, chapter)
+    VALUES ('delete', old.id, old.text, old.chapter);
+    INSERT INTO pages_fts(rowid, text, chapter) VALUES (new.id, new.text, new.chapter);
+END;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
     name, folder,
@@ -84,6 +90,12 @@ CREATE TRIGGER IF NOT EXISTS files_au AFTER UPDATE OF name, folder ON files BEGI
 END;
 """
 
+# Kept apart from the tables: on an old database the columns exist only after `_migrate`.
+_INDEXES = """
+CREATE INDEX IF NOT EXISTS pages_embedded ON pages(embedded);
+CREATE INDEX IF NOT EXISTS pages_scanned ON pages(needs_ocr, file_id) WHERE has_text_layer = 0;
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class PageRow:
@@ -103,6 +115,10 @@ class PageLayout:
     page_id: int
     words: list[Word]
     page_size: tuple[float, float]
+
+
+def _dump_words(words: Iterable[Word]) -> str:
+    return json.dumps([[w.text, *w.box] for w in words])
 
 
 _FILE_COLS = "id, path, name, mtime, indexed_mtime, embedded_mtime"
@@ -130,6 +146,7 @@ class Store:
             self.conn.execute("PRAGMA synchronous = NORMAL")
         self.conn.executescript(_SCHEMA)
         self._migrate()
+        self.conn.executescript(_INDEXES)
         self.conn.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
@@ -147,6 +164,9 @@ class Store:
             self.conn.execute(
                 "UPDATE pages SET embedded = 1 WHERE id IN (SELECT page_id FROM chunks)"
             )
+        if "needs_ocr" not in page_columns:  # added in schema 3
+            self.conn.execute("ALTER TABLE pages ADD COLUMN needs_ocr INTEGER NOT NULL DEFAULT 0")
+            self.conn.execute("UPDATE pages SET needs_ocr = 1 WHERE has_text_layer = 0")
 
     def close(self) -> None:
         self.conn.close()
@@ -227,8 +247,9 @@ class Store:
                 self.conn.execute(
                     """
                     INSERT INTO pages(file_id, page_no, chapter, has_text_layer,
-                                      width, height, text, words, image_boxes)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                                      width, height, text, words, image_boxes,
+                                      needs_ocr)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                     """,
                     (
                         file_id,
@@ -238,13 +259,50 @@ class Store:
                         p.page_size[0],
                         p.page_size[1],
                         p.text,
-                        json.dumps([[w.text, *w.box] for w in p.words]),
+                        _dump_words(p.words),
                         json.dumps([list(b) for b in p.image_boxes]),
+                        int(not p.has_text_layer),
                     ),
                 ).fetchone()[0]
                 for p in pages
             ]
         return page_ids, removed
+
+    def next_scan(self, file_id: int) -> tuple[int, int, tuple[float, float]] | None:
+        """(page id, page number, page size) of the file's first page still waiting for OCR."""
+        row = self.conn.execute(
+            """
+            SELECT id, page_no, width, height FROM pages
+            WHERE file_id = ? AND needs_ocr = 1 AND has_text_layer = 0 ORDER BY page_no LIMIT 1
+            """,
+            (file_id,),
+        ).fetchone()
+        return (row[0], row[1], (row[2], row[3])) if row else None
+
+    def count_scans(self, file_id: int) -> int:
+        """Pages of the file still waiting for OCR."""
+        return self.conn.execute(
+            """
+            SELECT COUNT(*) FROM pages
+            WHERE file_id = ? AND needs_ocr = 1 AND has_text_layer = 0
+            """,
+            (file_id,),
+        ).fetchone()[0]
+
+    def set_ocr_text(self, page_id: int, text: str, words: Iterable[Word]) -> None:
+        """Store what OCR read. The page then needs embedding, and so does its file."""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE pages SET text = ?, words = ?, needs_ocr = 0, embedded = 0 WHERE id = ?",
+                (text, _dump_words(words), page_id),
+            )
+            self.conn.execute(
+                """
+                UPDATE files SET embedded_mtime = NULL
+                WHERE id = (SELECT file_id FROM pages WHERE id = ?)
+                """,
+                (page_id,),
+            )
 
     def unembedded_pages(self, file_id: int, limit: int) -> list[tuple[int, str]]:
         """Up to `limit` (page id, text) pairs not yet embedded, in page order."""
@@ -362,6 +420,10 @@ class Store:
             "indexed_files": one("SELECT COUNT(*) FROM files WHERE indexed_mtime IS NOT NULL"),
             "pages": one("SELECT COUNT(*) FROM pages"),
             "embedded_pages": one("SELECT COUNT(*) FROM pages WHERE embedded = 1"),
+            "scanned_pages": one("SELECT COUNT(*) FROM pages WHERE has_text_layer = 0"),
+            "unread_scans": one(
+                "SELECT COUNT(*) FROM pages WHERE has_text_layer = 0 AND needs_ocr = 1"
+            ),
             "chunks": one("SELECT COUNT(*) FROM chunks"),
         }
 

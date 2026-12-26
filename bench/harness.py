@@ -12,9 +12,8 @@ from pathlib import Path
 from bench import metrics
 from bench.queries import Answer, Query
 from engine.api.real import RealBackend
-from engine.contracts import Result
+from engine.contracts import ReadPages, Result
 from engine.index.indexer import Indexer
-from engine.index.scheduler import ReadPages
 from engine.models.base import TextEmbedder
 from engine.scan.walker import walk_files
 from engine.store.db import Store

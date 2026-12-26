@@ -8,6 +8,7 @@ import numpy as np
 
 from engine.contracts import Result, ResultKind, Scope
 from engine.models.base import Reranker, TextEmbedder
+from engine.readers.render import is_image
 from engine.search.fuse import rrf
 from engine.search.keyword import content_terms, query_terms, to_match
 from engine.search.rerank import rerank
@@ -89,7 +90,7 @@ class Searcher:
                         path=row.path,
                         title=row.name,
                         score=score,
-                        kind=ResultKind.TEXT,
+                        kind=ResultKind.IMAGE if is_image(row.path) else ResultKind.TEXT,
                         page=row.page_no,
                         chapter=row.chapter,
                         snippet=make_snippet(

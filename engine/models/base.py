@@ -6,6 +6,9 @@ from collections.abc import Sequence
 from typing import Protocol
 
 import numpy as np
+from PIL import Image
+
+from engine.contracts import Word
 
 
 class TextEmbedder(Protocol):
@@ -22,6 +25,16 @@ class Reranker(Protocol):
     """Scores how well each passage answers the query. Higher is better."""
 
     def score(self, query: str, passages: Sequence[str]) -> np.ndarray: ...
+
+
+class PageOcr(Protocol):
+    """Reads the text in a picture of a page."""
+
+    def read(self, image: Image.Image) -> tuple[str, tuple[Word, ...]]:
+        """The text, and its words with boxes in pixels."""
+
+    def close(self) -> None:
+        """Free the model's memory; the next `read` loads it again."""
 
 
 def l2_normalize(vectors: np.ndarray) -> np.ndarray:
