@@ -20,7 +20,8 @@ right file at the right page, with the matching words or figure highlighted.
 
 ## Develop
 
-You need [uv](https://docs.astral.sh/uv/), Node 22 with pnpm, and Rust.
+You need [uv](https://docs.astral.sh/uv/), Node 22 with pnpm, and Rust. On Windows, Rust
+also needs the Visual Studio Build Tools with the "Desktop development with C++" workload.
 
 ```
 uv sync

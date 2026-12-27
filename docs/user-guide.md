@@ -2,7 +2,7 @@
 
 ## Start
 
-1. Install InstaFind and open it. It lives in the system tray.
+1. Install InstaFind and open it. It lives in the system tray. Opening it again shows the search bar.
 2. Choose the folders to search. You can change them later in Settings.
 3. Press **Alt+Shift+Space** anywhere to open the search bar.
 
@@ -57,5 +57,7 @@ Hidden files and system folders such as `AppData` and `node_modules` are left ou
 
 - **"The search engine stopped"**: press Enter to restart it. The log is `engine.log` in
   `%LOCALAPPDATA%\dev.instafind.app\logs`.
+- **The shortcut does nothing**: another program may use it. Settings says so; click the tray icon
+  instead.
 - **A file is missing**: check that its folder is listed in Settings. Password-protected and damaged
   files are found by name only.
