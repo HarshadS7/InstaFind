@@ -88,7 +88,7 @@ export function Onboarding({ settings, refresh, onDone }: Props) {
               Press <kbd>{key}</kbd> and type what you remember, for example “diagram showing
               deadlock between two processes”.
             </p>
-            <p>InstaFind lives in the menu bar. Use its icon for Settings or to quit.</p>
+            <p>InstaFind lives in the system tray, next to the clock. Use its icon for Settings or to quit.</p>
             {autostart.enabled !== null && (
               <label className="check">
                 <input
