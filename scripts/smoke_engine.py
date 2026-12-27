@@ -31,17 +31,11 @@ def write_samples(folder: Path) -> None:
     scan.save(folder / "scan.pdf")  # a page that is only a picture
 
 
-class Engine:
-    def __init__(self, command: list[str], data_dir: Path) -> None:
-        args = ["--port", "0", "--data-dir", str(data_dir), "--models-dir", str(ROOT / "models")]
-        self.process = subprocess.Popen(
-            [*command, *args, "--exit-on-stdin-close"],
-            cwd=ROOT,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
-        self.url = self.process.stdout.readline().rsplit(" ", 1)[-1].strip()
+class Client:
+    """Talks to a running engine."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
 
     def call(self, path: str, body: dict | None = None) -> bytes:
         data = json.dumps(body).encode() if body is not None else None
@@ -59,6 +53,31 @@ class Engine:
             time.sleep(0.25)
         raise SystemExit(f"{file} was not found for {query!r} within {TIMEOUT:.0f} s")
 
+    def check(self, folder: Path) -> None:
+        """Index sample files in `folder`; find a text page and a scanned one."""
+        write_samples(folder)
+        self.call("/settings", {"folders": [str(folder)], "paused": False})
+        hit = self.wait_for("processes waiting in a circle", "systems.pdf")
+        if not hit["highlight"] or not self.call(hit["thumbnail"]).startswith(b"\x89PNG"):
+            raise SystemExit("the result has no highlight or thumbnail")
+        self.call("/open-pdf", {"path": str(folder / "scan.pdf")})  # OCR even on battery
+        self.wait_for("glucose", "scan.pdf")
+
+
+class Engine(Client):
+    """An engine started here, and stopped the way the app stops it."""
+
+    def __init__(self, command: list[str], data_dir: Path) -> None:
+        args = ["--port", "0", "--data-dir", str(data_dir), "--models-dir", str(ROOT / "models")]
+        self.process = subprocess.Popen(
+            [*command, *args, "--exit-on-stdin-close"],
+            cwd=ROOT,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        super().__init__(self.process.stdout.readline().rsplit(" ", 1)[-1].strip())
+
     def stop(self) -> None:
         self.process.stdin.close()
         self.process.wait(timeout=60)
@@ -68,16 +87,9 @@ def main() -> None:
     built = [str(Path(arg).resolve()) for arg in sys.argv[1:2]]
     command = built or [sys.executable, "-m", "engine.api"]
     with tempfile.TemporaryDirectory(prefix="instafind-smoke-") as tmp:
-        folder = Path(tmp) / "docs"
-        write_samples(folder)
         engine = Engine(command, Path(tmp) / "data")
         try:
-            engine.call("/settings", {"folders": [str(folder)], "paused": False})
-            hit = engine.wait_for("processes waiting in a circle", "systems.pdf")
-            if not hit["highlight"] or not engine.call(hit["thumbnail"]).startswith(b"\x89PNG"):
-                raise SystemExit("the result has no highlight or thumbnail")
-            engine.call("/open-pdf", {"path": str(folder / "scan.pdf")})  # OCR even on battery
-            engine.wait_for("glucose", "scan.pdf")
+            engine.check(Path(tmp) / "docs")
         finally:
             engine.stop()
     print("engine works")
