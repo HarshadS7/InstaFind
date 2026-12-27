@@ -5,6 +5,7 @@ import { useAutostart } from "../hooks/useAutostart";
 import { useFolders } from "../hooks/useFolders";
 import { getPref, setPref } from "../lib/prefs";
 import { ShortcutRecorder } from "./ShortcutRecorder";
+import { TransparencySlider } from "./TransparencySlider";
 
 interface Props {
   settings: EngineSettings | null;
@@ -77,6 +78,11 @@ export function Settings({ settings, status, refresh, onClose, onShowWelcome }: 
             />
             Pause indexing
           </label>
+        </section>
+
+        <section>
+          <h3>Appearance</h3>
+          <TransparencySlider />
         </section>
 
         <section>

@@ -5,10 +5,11 @@ import type { Result } from "../api/types";
 export const ROW_HEIGHT = 64;
 export const MESSAGE_HEIGHT = 48;
 export const MAX_ROWS = 7;
+const LIST_FRAME = 17; // .results in App.css: 8 px above and below, and the line on top
 
 /** Height the list needs for `count` results, or for a one-line message when there are none. */
 export function listHeight(count: number, hasMessage: boolean): number {
-  if (count > 0) return Math.min(count, MAX_ROWS) * ROW_HEIGHT;
+  if (count > 0) return Math.min(count, MAX_ROWS) * ROW_HEIGHT + LIST_FRAME;
   return hasMessage ? MESSAGE_HEIGHT : 0;
 }
 

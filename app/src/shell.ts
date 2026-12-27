@@ -9,6 +9,7 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { exit } from "@tauri-apps/plugin-process";
 import { saveSettings } from "./api/client";
 import { initHotkey } from "./hotkey";
+import { refreshAccent } from "./lib/theme";
 
 /** Whether Windows started the app at sign-in, rather than the user opening it. */
 export const startedAtSignIn = (): Promise<boolean> => invoke<boolean>("started_at_sign_in");
@@ -41,6 +42,7 @@ export async function resizeForPanel(): Promise<void> {
 }
 
 export async function showBar(): Promise<void> {
+  void refreshAccent();
   await win.center();
   await win.show();
   await win.setFocus();

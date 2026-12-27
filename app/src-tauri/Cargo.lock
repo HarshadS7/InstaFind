@@ -61,6 +61,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
+ "windows",
+ "windows-numerics",
 ]
 
 [[package]]
