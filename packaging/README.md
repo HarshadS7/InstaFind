@@ -25,8 +25,8 @@ slower and tends to trigger antivirus scans on Windows.
 
 ## What is not decided or tested
 
-- Windows build, the Tauri bundle around it, and a clean-machine install.
-- Size: see the next section. Nothing is stripped beyond the excludes in `engine.spec`.
+- An installer signature: Windows warns about an unknown publisher.
+- Laptops other than GitHub's Windows machine, and real document collections.
 
 ## How the app runs the engine
 
@@ -50,15 +50,15 @@ slower and tends to trigger antivirus scans on Windows.
 Checked on macOS: start on a random port, search works, kill -9 of the engine shows up in the log
 and the state, and kill -9 of the app takes the engine down. Also checked on macOS: a real release
 build (`InstaFind.app`, 160 MB: engine 120, model 33) starts its bundled engine with the bundled model
-and stops it on quit. Not checked: Windows (the `CREATE_NO_WINDOW` flag is untested), the restart
+and stops it on quit. The Windows build checks the same with the installed app. Not checked: the restart
 button in the UI.
 
 ## Windows build in CI
 
 `.github/workflows/windows-build.yml` runs on `windows-latest`: fetch the model, build the engine,
-smoke-test it (`scripts/smoke_engine.py`: index, search, thumbnail, OCR), build the NSIS installer, upload it as the
-`instafind-windows` artifact. Triggers: manual run, `v*` tags, and PRs touching packaging, the Tauri
-shell or `engine/api`. It has not run yet; expect to fix a few things on the first run.
+smoke-test it (`scripts/smoke_engine.py`: index, search, thumbnail, OCR), build the NSIS installer, install and use it
+(`scripts/smoke_install.py`), upload it as the `instafind-windows` artifact. Triggers: manual run, `v*`
+tags, and PRs touching packaging, the Tauri shell or the engine. It takes about 11 minutes.
 
 ## Size budget
 
@@ -77,6 +77,6 @@ So the work is to **notice growth**, not to shrink now:
   and fails above 200 MB.
 
 With the readers and OCR in (Windows, 2026-12-26) the engine folder is **264 MB** on disk, about 94 MB
-compressed with xz. OpenCV (90 MB) and the OCR models (32 MB) are the additions. That suggests an
-installer of roughly 135 MB; the next CI build gives the real number. `engine.spec` drops OpenCV's
+compressed with xz. OpenCV (90 MB) and the OCR models (32 MB) are the additions. The
+installer is **109 MB** (CI, 2026-12-27). `engine.spec` drops OpenCV's
 video decoder and a second copy of NumPy's maths library, 50 MB together.

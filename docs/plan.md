@@ -282,7 +282,7 @@ Until a dependency lands, each side works against mocks built from the contracts
 
 ---
 
-## 10. Status (26 December 2026)
+## 10. Status (27 December 2026)
 
 Working end to end: folder scan and live updates, all v1 file types, OCR, hybrid search, thumbnails,
 figure highlighting, viewer, settings, frozen engine with OCR.
@@ -301,7 +301,7 @@ Measured on an i5-12500H with 16 GB RAM, which is faster than the reference lapt
 |---|---|---|
 | Search time, p95 | < 200 ms | 57 ms on a synthetic index (50,000 files, 5,000 pages) |
 | Memory while idle | < 300 MB | about 160 MB (working set, small index) |
-| Installer size | < 200 MB | roughly 135 MB estimated; not built yet with OCR |
+| Installer size | < 200 MB | 109 MB, OCR included |
 | Right page in the top 5 | ≥ 85% text, ≥ 70% diagrams and scans | **Not measured**: needs the course corpus and real queries |
 | Highlight on the right figure | ≥ 70% | **Not measured**: needs labelled figures |
 
@@ -309,4 +309,7 @@ Still to do:
 
 1. Collect the course corpus and write real queries (section 4.5), then tune against them.
 2. Decide on the visual model once the figure numbers are in: it adds about 250 MB or more.
-3. Install test on a clean machine, QA on two or more laptops, demo video.
+3. QA on two or more laptops with real files, demo video.
+
+Every Windows build installs the installer on GitHub's clean machine, searches with it, presses the
+hotkey, starts it twice and uninstalls it (`scripts/smoke_install.py`).
