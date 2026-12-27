@@ -23,6 +23,7 @@ import {
   setTrayStatus,
   shellEvents,
   showBar,
+  startedAtSignIn,
 } from "./shell";
 import "./App.css";
 
@@ -57,8 +58,8 @@ export default function App() {
       : null;
 
   useEffect(() => {
-    void initShell().then(() => {
-      if (!getPref("onboarded")) void showBar(); // first run: greet the user
+    void initShell().then(async () => {
+      if (!getPref("onboarded") || !(await startedAtSignIn())) await showBar();
     });
     // Dismiss the bar when it loses focus, like Spotlight. A native dialog also steals focus.
     const unlisten = getCurrentWindow().onFocusChanged(({ payload: focused }) => {

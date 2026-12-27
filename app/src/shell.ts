@@ -1,5 +1,6 @@
 // Native shell behaviour: tray icon and menu, global hotkey, show/hide and size of the window.
 import { defaultWindowIcon } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
@@ -10,6 +11,13 @@ import { exit } from "@tauri-apps/plugin-process";
 import { saveSettings } from "./api/client";
 
 export const HOTKEY = "Alt+Shift+Space";
+
+let hotkeyTaken = false;
+/** True when another program already owns the hotkey, so only the tray icon opens the bar. */
+export const isHotkeyTaken = (): boolean => hotkeyTaken;
+
+/** Whether Windows started the app at sign-in, rather than the user opening it. */
+export const startedAtSignIn = (): Promise<boolean> => invoke<boolean>("started_at_sign_in");
 
 /** Fires "settings" when the tray asks for the settings screen, "refresh" after a tray change. */
 export const shellEvents = new EventTarget();
@@ -96,10 +104,14 @@ export async function initShell(): Promise<void> {
   if (started) return;
   started = true;
 
-  if (!(await isRegistered(HOTKEY))) {
-    await register(HOTKEY, (event) => {
-      if (event.state === "Pressed") void toggleBar();
-    });
+  try {
+    if (!(await isRegistered(HOTKEY))) {
+      await register(HOTKEY, (event) => {
+        if (event.state === "Pressed") void toggleBar();
+      });
+    }
+  } catch {
+    hotkeyTaken = true; // carry on: the tray icon still has to appear
   }
 
   statusItem = await MenuItem.new({ id: "status", text: lastStatus, enabled: false });
