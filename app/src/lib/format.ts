@@ -2,19 +2,40 @@ import type { Settings, Status } from "../api/types";
 
 const isMac = navigator.userAgent.includes("Mac");
 
+const KEY_LABELS: Record<string, string> = {
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+};
+const PLATFORM_LABELS: Record<string, string> = isMac
+  ? {
+      Alt: "⌥",
+      Shift: "⇧",
+      Control: "⌃",
+      CommandOrControl: "⌘",
+      Super: "⌘",
+      Enter: "⏎",
+    }
+  : { CommandOrControl: "Ctrl", Control: "Ctrl", Super: "Win" };
+
 /** "CommandOrControl+F" shown the way the platform writes it: ⌘F or Ctrl+F. */
 export function formatHotkey(hotkey: string): string {
-  const parts = hotkey.split("+");
-  if (!isMac) return hotkey.replace("CommandOrControl", "Ctrl");
-  const symbols: Record<string, string> = {
-    Alt: "⌥",
-    Shift: "⇧",
-    Control: "⌃",
-    CommandOrControl: "⌘",
-    Command: "⌘",
-    Enter: "⏎",
-  };
-  return parts.map((p) => symbols[p] ?? p).join("");
+  return hotkey
+    .split("+")
+    .map((part) => PLATFORM_LABELS[part] ?? KEY_LABELS[part] ?? part)
+    .join(isMac ? "" : "+");
 }
 
 const TIER_LABELS: Record<string, string> = {

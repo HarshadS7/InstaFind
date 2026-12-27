@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import type { Settings } from "../api/types";
 import { useAutostart } from "../hooks/useAutostart";
 import { useFolders } from "../hooks/useFolders";
+import { useHotkey } from "../hooks/useHotkey";
 import { formatHotkey } from "../lib/format";
-import { HOTKEY } from "../shell";
 
 interface Props {
   settings: Settings | null;
@@ -17,7 +17,7 @@ const LAST_STEP = 2;
 export function Onboarding({ settings, refresh, onDone }: Props) {
   const [step, setStep] = useState(0);
   const { folders, error, add, remove } = useFolders(settings, refresh);
-  const key = formatHotkey(HOTKEY);
+  const key = formatHotkey(useHotkey().shortcut);
   const autostart = useAutostart();
   const [startAtLogin, setStartAtLogin] = useState(true); // shown ticked; applied on Done
 

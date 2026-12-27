@@ -5,16 +5,10 @@ import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/a
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import { isRegistered, register } from "@tauri-apps/plugin-global-shortcut";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { exit } from "@tauri-apps/plugin-process";
 import { saveSettings } from "./api/client";
-
-export const HOTKEY = "Alt+Shift+Space";
-
-let hotkeyTaken = false;
-/** True when another program already owns the hotkey, so only the tray icon opens the bar. */
-export const isHotkeyTaken = (): boolean => hotkeyTaken;
+import { initHotkey } from "./hotkey";
 
 /** Whether Windows started the app at sign-in, rather than the user opening it. */
 export const startedAtSignIn = (): Promise<boolean> => invoke<boolean>("started_at_sign_in");
@@ -104,15 +98,7 @@ export async function initShell(): Promise<void> {
   if (started) return;
   started = true;
 
-  try {
-    if (!(await isRegistered(HOTKEY))) {
-      await register(HOTKEY, (event) => {
-        if (event.state === "Pressed") void toggleBar();
-      });
-    }
-  } catch {
-    hotkeyTaken = true; // carry on: the tray icon still has to appear
-  }
+  await initHotkey(() => void toggleBar());
 
   statusItem = await MenuItem.new({ id: "status", text: lastStatus, enabled: false });
   pauseItem = await CheckMenuItem.new({

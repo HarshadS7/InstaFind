@@ -3,9 +3,8 @@ import { saveSettings } from "../api/client";
 import type { Settings as EngineSettings } from "../api/types";
 import { useAutostart } from "../hooks/useAutostart";
 import { useFolders } from "../hooks/useFolders";
-import { formatHotkey } from "../lib/format";
 import { getPref, setPref } from "../lib/prefs";
-import { HOTKEY, isHotkeyTaken } from "../shell";
+import { ShortcutRecorder } from "./ShortcutRecorder";
 
 interface Props {
   settings: EngineSettings | null;
@@ -111,14 +110,7 @@ export function Settings({ settings, status, refresh, onClose, onShowWelcome }: 
 
         <section>
           <h3>Shortcut</h3>
-          <p>
-            <kbd>{formatHotkey(HOTKEY)}</kbd> shows or hides the search bar from anywhere.
-          </p>
-          {isHotkeyTaken() && (
-            <p className="error">
-              Another program uses this shortcut. Open InstaFind from its tray icon instead.
-            </p>
-          )}
+          <ShortcutRecorder />
         </section>
 
         <section>
