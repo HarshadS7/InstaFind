@@ -1,61 +1,50 @@
-/* Colours follow the system: light or dark scheme, and the accent colour (set by lib/theme.ts). */
+/* Colours follow the system's light or dark mode. */
 :root {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light dark;
 
-  --accent: #0078d4;
-  --on-accent: #fff;
-  --solid: 50%; /* how much of the window's own colour covers the blurred desktop */
-
   --line: color-mix(in srgb, CanvasText 12%, transparent);
   --edge: color-mix(in srgb, CanvasText 20%, transparent);
   --fill: color-mix(in srgb, CanvasText 8%, transparent);
-  --window-radius: 20px; /* keep equal to CORNER_RADIUS in src-tauri/src/glass.rs */
-  --radius: 12px;
-  --radius-small: 9px;
+  --pressed: color-mix(in srgb, CanvasText 16%, transparent);
+  --window-radius: 28px; /* keep equal to CORNER_RADIUS in src-tauri/src/glass.rs */
+  --radius: 18px;
+  --radius-small: 10px;
 }
 html, body, #root { margin: 0; height: 100%; }
-html { background: Canvas; }
-html.glass { background: transparent; }
+body { background: Canvas; color: CanvasText; }
 * { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 
-/* The glass: an accent gradient and the window's own colour over the blurred desktop, with light
-   catching the top edge. */
-#root {
+/* The glass, from back to front: the blurred desktop (glass.rs), enough of the window's own colour
+   to keep text readable on any desktop, the bent edge (lib/glassRenderer.ts), then the page. */
+.glass, .glass body { background: transparent; }
+.glass body {
   position: relative;
-  color: CanvasText;
-  background:
-    linear-gradient(
-      120deg,
-      color-mix(in srgb, var(--accent) 26%, transparent),
-      color-mix(in srgb, var(--accent) 5%, transparent) 60%,
-      color-mix(in srgb, var(--accent) 16%, transparent)
-    ),
-    color-mix(in srgb, Canvas var(--solid), transparent);
+  overflow: hidden;
+  border-radius: var(--window-radius);
 }
-.glass #root { border-radius: var(--window-radius); overflow: hidden; }
-/* "Transparency effects" is off in Windows Settings. */
-@media (prefers-reduced-transparency: reduce) {
-  #root { --solid: 100% !important; }
-}
-#root::after {
+/* Not on body itself: a page's own background ignores rounded corners. */
+.glass body::before {
   content: "";
   position: absolute;
   inset: 0;
-  pointer-events: none;
   border-radius: inherit;
-  background: linear-gradient(rgba(255, 255, 255, 0.1), transparent 56px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, Canvas 66%, transparent);
+}
+.glass-edge { position: absolute; inset: 0; width: 100%; height: 100%; }
+.glass #root { position: relative; }
+/* "Transparency effects" is off in Windows Settings. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass body::before { background: Canvas; box-shadow: inset 0 0 0 1px var(--edge); }
+  .glass-edge { display: none; }
 }
 
 /* Shared controls */
 button { color: inherit; font-family: inherit; cursor: pointer; }
 button:disabled { opacity: 0.4; cursor: default; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:focus-visible { outline: 2px solid CanvasText; outline-offset: 1px; }
 .search:focus-visible, .find input:focus-visible { outline: 0; }
-input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
+input[type="checkbox"] { accent-color: CanvasText; }
 .panel button, .ext {
   height: 30px;
   padding: 0 14px;
@@ -65,14 +54,14 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
   font-size: 13px;
 }
 .panel button:not(:disabled):hover, .ext:hover, .find button:not(:disabled):hover {
-  background: color-mix(in srgb, CanvasText 14%, transparent);
+  background: var(--pressed);
 }
 .panel button.primary, .panel button.primary:not(:disabled):hover {
-  background: var(--accent);
+  background: CanvasText;
   border-color: transparent;
-  color: var(--on-accent);
+  color: Canvas;
 }
-.panel button.primary:not(:disabled):hover { filter: brightness(1.1); }
+.panel button.primary:not(:disabled):hover { opacity: 0.85; }
 .panel button.link, .panel button.link:hover { border: 0; background: transparent; opacity: 0.65; padding: 0; }
 .back, .panel .back {
   height: 28px;
@@ -139,8 +128,8 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
   overflow: hidden;
 }
 .row.selected {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--pressed);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .row .text { min-width: 0; flex: 1; }
 .row .thumb {
@@ -202,7 +191,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
   font-size: 13px;
   outline: 0;
 }
-.find input:focus { border-color: var(--accent); }
+.find input:focus { border-color: CanvasText; }
 .find-count { min-width: 56px; font-size: 12px; opacity: 0.7; text-align: right; }
 .find button {
   width: 28px;
@@ -266,12 +255,9 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .folder-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-list li button { height: 24px; border: 0; padding: 0 8px; background: transparent; font-size: 16px; }
 .check { display: flex; align-items: center; gap: 8px; }
-.slider { display: flex; align-items: center; gap: 14px; }
-.slider input { flex: 1; max-width: 260px; }
-.slider .value { min-width: 40px; font-variant-numeric: tabular-nums; opacity: 0.7; }
 .shortcut { display: flex; align-items: center; gap: 10px; }
 .panel .shortcut .keys { min-width: 170px; height: 34px; font-weight: 600; }
-.panel .shortcut .recording { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.panel .shortcut .recording { border-color: CanvasText; box-shadow: 0 0 0 3px var(--edge); }
 .panel-foot {
   flex: none;
   display: flex;
@@ -283,4 +269,4 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .spacer { flex: 1; }
 .dots { display: flex; gap: 6px; margin-top: 14px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--edge); }
-.dot.on { background: var(--accent); }
+.dot.on { background: CanvasText; }

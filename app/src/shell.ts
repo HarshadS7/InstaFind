@@ -1,6 +1,7 @@
 // Native shell behaviour: tray icon and menu, global hotkey, show/hide and size of the window.
 import { defaultWindowIcon } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
@@ -8,8 +9,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { exit } from "@tauri-apps/plugin-process";
 import { saveSettings } from "./api/client";
+import { refreshGlass } from "./glass";
 import { initHotkey } from "./hotkey";
-import { refreshAccent } from "./lib/theme";
 
 /** Whether Windows started the app at sign-in, rather than the user opening it. */
 export const startedAtSignIn = (): Promise<boolean> => invoke<boolean>("started_at_sign_in");
@@ -42,8 +43,8 @@ export async function resizeForPanel(): Promise<void> {
 }
 
 export async function showBar(): Promise<void> {
-  void refreshAccent();
   await win.center();
+  if (!(await win.isVisible())) await refreshGlass(VIEWER_WIDTH);
   await win.show();
   await win.setFocus();
 }
@@ -101,6 +102,7 @@ export async function initShell(): Promise<void> {
   started = true;
 
   await initHotkey(() => void toggleBar());
+  await listen("show", () => void showBar()); // the app was opened a second time
 
   statusItem = await MenuItem.new({ id: "status", text: lastStatus, enabled: false });
   pauseItem = await CheckMenuItem.new({

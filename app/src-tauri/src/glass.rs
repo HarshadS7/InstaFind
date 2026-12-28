@@ -18,7 +18,7 @@ use windows::core::{BOOL, Interface, Result};
 use windows_numerics::Vector2;
 
 /// In CSS pixels. Keep it equal to `--window-radius` in `App.css`.
-const CORNER_RADIUS: f64 = 20.0;
+const CORNER_RADIUS: f64 = 28.0;
 
 struct Glass {
     layer: SpriteVisual,

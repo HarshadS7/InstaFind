@@ -47,7 +47,7 @@ version = "0.62"
 features = [
     "System",
     "UI_Composition_Desktop",
-    "UI_ViewManagement",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_System_WinRT_Composition",
 ]

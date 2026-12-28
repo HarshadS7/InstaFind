@@ -3,7 +3,7 @@
 const PREFIX = "instafind.";
 
 type Flag = "onboarded" | "externalPdf";
-type Value = "hotkey" | "transparency";
+type Value = "hotkey";
 
 export const getValue = (name: Value): string | null => localStorage.getItem(PREFIX + name);
 

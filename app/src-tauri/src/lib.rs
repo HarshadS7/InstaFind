@@ -1,11 +1,14 @@
 //! Native shell for InstaFind. All behaviour (tray, hotkey, window) lives in `src/shell.ts`;
 //! this file only registers the plugins that TypeScript needs and starts the engine.
 
+#[cfg(windows)]
+mod backdrop;
 mod engine;
 #[cfg(windows)]
 mod glass;
-mod theme;
 
+#[cfg(desktop)]
+use tauri::Emitter;
 use tauri::Manager;
 
 /// Passed by the sign-in entry, so that an automatic start stays quietly in the tray.
@@ -19,10 +22,7 @@ fn started_at_sign_in() -> bool {
 /// A second launch ends itself and brings up the copy that is already running.
 #[cfg(desktop)]
 fn show_running_copy(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    let _ = app.emit("show", ()); // handled in `src/shell.ts`
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -62,7 +62,8 @@ pub fn run() {
             engine::engine_state,
             engine::restart_engine,
             started_at_sign_in,
-            theme::accent_color
+            #[cfg(windows)]
+            backdrop::capture_backdrop
         ])
         .setup(|app| {
             let engine = app.state::<engine::Engine>();
