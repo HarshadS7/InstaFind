@@ -1,9 +1,10 @@
 name: Mac build
 
-# Builds the Mac app for Apple silicon and uploads its disk image. It is not signed by Apple and not
-# part of a release yet: see packaging/README.md.
+# Builds the Mac app for Apple silicon and uploads its disk image. It is not signed by Apple: see
+# packaging/README.md. release.yml also calls it for a v* tag.
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - ".github/actions/build-app/**"
@@ -25,6 +26,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the tag matches the app version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "tag $env:GITHUB_REF_NAME does not match app version $version" }
       - uses: ./.github/actions/build-app
         with:
           bundle: dmg

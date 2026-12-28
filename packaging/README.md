@@ -58,8 +58,8 @@ button in the UI.
 
 | Workflow | Runs on | Artifact | Triggers |
 |---|---|---|---|
-| `windows-build.yml` | `windows-latest` | `instafind-windows` (NSIS installer) | manual, `v*` tags, PRs |
-| `mac-build.yml` | `macos-15` | `instafind-mac` (disk image) | manual, PRs |
+| `windows-build.yml` | `windows-latest` | `instafind-windows` (NSIS installer) | manual, `v*` tags (through `release.yml`), PRs |
+| `mac-build.yml` | `macos-15` | `instafind-mac` (disk image) | manual, `v*` tags (through `release.yml`), PRs |
 
 PRs only trigger them when they touch packaging, the Tauri shell or the engine. Both use the steps in
 `.github/actions/build-app`: fetch the model, build the engine, smoke-test it (`scripts/smoke_engine.py`:
@@ -67,15 +67,17 @@ index, search, thumbnail, OCR), build the installer, check its size, install and
 (`scripts/smoke_install.py`), upload it. The Windows build takes about 11 minutes.
 
 To release, set `version` in `app/src-tauri/tauri.conf.json`, then push the matching tag (`v0.1.0` for
-`0.1.0`; the build fails if they differ). The tested installer is published as `InstaFind-Setup.exe`, so
-<https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind-Setup.exe> is always the newest.
+`0.1.0`; the build fails if they differ). `release.yml` publishes the tested installers as
+`InstaFind-Setup.exe` and `InstaFind.dmg`, so these links are always the newest:
+<https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind-Setup.exe> and
+<https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind.dmg>.
 
 ## The Mac build
 
 It needs **Apple silicon and macOS 15**: `onnxruntime` has no Intel build and OpenCV asks for macOS 15.
 `minimumSystemVersion` in `app/src-tauri/tauri.bundle.conf.json` has to follow the locked wheels.
 
-Tags do not release it yet, because it is not signed with an Apple Developer ID. It is only signed "ad
+It is released without an Apple Developer ID signature. It is only signed "ad
 hoc" (`signingIdentity: "-"`), so macOS blocks a downloaded copy until the user allows it: open it
 once, then choose **Open Anyway** under System Settings, Privacy & Security.
 
