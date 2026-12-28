@@ -3,6 +3,11 @@
     "resources": {
       "../../packaging/dist/instafind-engine/": "engine/",
       "../../models/bge-small-en-v1.5/": "models/bge-small-en-v1.5/"
+    },
+    "macOS": {
+      "minimumSystemVersion": "15.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
     }
   }
 }

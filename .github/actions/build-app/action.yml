@@ -1,0 +1,78 @@
+name: Build the app
+description: Builds the engine with PyInstaller, bundles it into the Tauri app, tests the installer and uploads it.
+
+inputs:
+  bundle:
+    description: Kind of installer for Tauri to build, which is also its folder under `bundle`
+    required: true
+  installer:
+    description: File name pattern of the installer
+    required: true
+  artifact:
+    description: Name to upload the installer under
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v5
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10
+        package_json_file: app/package.json
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: swatinem/rust-cache@v2
+      with:
+        workspaces: app/src-tauri
+
+    - name: Fetch models
+      shell: pwsh
+      run: uv run python scripts/fetch_models.py bge-small-en-v1.5
+
+    - name: Build the engine
+      shell: pwsh
+      run: uv run python scripts/build_engine.py
+
+    - name: Smoke-test the frozen engine
+      shell: pwsh
+      run: uv run python scripts/smoke_engine.py packaging/dist/instafind-engine/instafind-engine
+
+    - name: Install app dependencies
+      shell: pwsh
+      working-directory: app
+      run: pnpm install --frozen-lockfile
+
+    - name: Build the installer
+      shell: pwsh
+      working-directory: app
+      run: pnpm tauri build --bundles ${{ inputs.bundle }} --config src-tauri/tauri.bundle.conf.json
+
+    - name: Report sizes and check the budget
+      id: installer
+      shell: pwsh
+      run: |
+        # docs/plan.md section 2: installer size must stay under 200 MB.
+        $limit = 200; $warn = 150
+        $installer = Get-ChildItem app/src-tauri/target/release/bundle/${{ inputs.bundle }}/${{ inputs.installer }} | Select-Object -First 1
+        if (-not $installer) { throw "no installer was built" }
+        "path=$($installer.FullName)" | Out-File -Append $env:GITHUB_OUTPUT
+        $mb = [math]::Round($installer.Length / 1MB, 1)
+        $engine = [math]::Round((Get-ChildItem packaging/dist/instafind-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+        $summary = "Installer $($installer.Name): $mb MB (budget $limit MB). Engine folder on disk: $engine MB."
+        Write-Host $summary
+        $summary | Out-File -Append $env:GITHUB_STEP_SUMMARY
+        if ($mb -gt $limit) { throw "installer is $mb MB, over the $limit MB budget" }
+        if ($mb -gt $warn) { Write-Host "::warning::installer is $mb MB, above $warn MB (budget $limit MB)" }
+
+    - name: Install it, use it, uninstall it
+      shell: pwsh
+      run: uv run python scripts/smoke_install.py "${{ steps.installer.outputs.path }}"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ steps.installer.outputs.path }}
+        if-no-files-found: error
