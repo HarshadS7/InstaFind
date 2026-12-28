@@ -138,7 +138,7 @@ search(query: str, scope: Scope | None = None, limit: int = 20) -> list[Result]
 Result(
     path, page, title, chapter, snippet, score,
     kind: "file" | "text" | "figure" | "image",
-    highlight: { boxes: list[BBox], page_size },
+    highlight: { boxes: list[BBox], page_size, quotes: list[{ before, text, after }] },
     thumbnail: str | None,
 )
 ```

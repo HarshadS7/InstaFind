@@ -135,6 +135,7 @@ class PageLayout:
     page_id: int
     words: list[Word]
     page_size: tuple[float, float]
+    has_text_layer: bool
 
 
 def _dump_words(words: Iterable[Word]) -> str:
@@ -416,7 +417,8 @@ class Store:
         """Word boxes and page size of one page, or None if the page isn't indexed."""
         row = self.conn.execute(
             """
-            SELECT p.id, p.words, p.width, p.height FROM pages p JOIN files f ON f.id = p.file_id
+            SELECT p.id, p.words, p.width, p.height, p.has_text_layer
+            FROM pages p JOIN files f ON f.id = p.file_id
             WHERE f.path = ? AND p.page_no = ?
             """,
             (path, page_no),
@@ -424,7 +426,7 @@ class Store:
         if row is None:
             return None
         words = [Word(w[0], (w[1], w[2], w[3], w[4])) for w in json.loads(row[1])]
-        return PageLayout(row[0], words, (row[2], row[3]))
+        return PageLayout(row[0], words, (row[2], row[3]), bool(row[4]))
 
     # ---------- keyword search ----------
 

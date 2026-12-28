@@ -80,9 +80,19 @@ class ResultKind(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Quote:
+    """Matched words exactly as they stand on the page, with a few words from either side."""
+
+    before: str
+    text: str
+    after: str
+
+
+@dataclass(frozen=True, slots=True)
 class Highlight:
     boxes: tuple[BBox, ...]
     page_size: tuple[float, float]
+    quotes: tuple[Quote, ...] = ()  # longest first; empty where the page has no text of its own
 
 
 @dataclass(frozen=True, slots=True)

@@ -76,7 +76,7 @@ class RealBackend:
         if layout is None:
             return result
         thumbnail = f"/thumb/{layout.page_id}" if can_render(result.path) else None
-        highlight = result.highlight or highlight_words(layout.words, terms, layout.page_size)
+        highlight = result.highlight or highlight_words(layout, terms)
         return replace(result, thumbnail=thumbnail, highlight=highlight)
 
     def status(self) -> Status:
