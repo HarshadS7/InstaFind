@@ -31,8 +31,22 @@ Type what you remember, in your own words.
 ## Read a PDF
 
 PDFs open inside InstaFind at the right page. Ctrl+F searches within the document, Enter and
-Shift+Enter step through the matches, and ← → turn pages. **Open in app** uses your normal PDF
-program. Other files always open in their own program.
+Shift+Enter step through the matches, and ← → turn pages. **Open in app** opens the same page in your
+normal PDF program. Other files always open in their own program.
+
+What your PDF program can do decides how much carries over:
+
+| Program | Right page | Words highlighted |
+|---|---|---|
+| Chrome, Brave, Opera, Vivaldi | yes | yes |
+| Firefox, SumatraPDF, PDF-XChange, Skim | yes | through the program's own search |
+| Edge, Adobe Acrobat, Foxit | yes | no |
+| Preview, PDF Expert (Mac) | yes, if you allow InstaFind under Accessibility | no |
+| anything else | opens at the start | no |
+
+Scanned pages are never highlighted there, because other programs see only a picture.
+Chrome, Edge and Brave on Windows are tested. The others follow their own documentation and still need
+a try.
 
 Opening a PDF moves it to the front of the queue, so searches inside it improve within moments.
 
