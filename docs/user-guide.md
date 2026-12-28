@@ -41,11 +41,12 @@ Opening a PDF moves it to the front of the queue, so searches inside it improve 
 - **Folders**: which folders are searched. Removing one forgets everything in it. Your files are not
   touched.
 - **Pause indexing**: stops background work. A PDF you open is still read.
-- **Transparency**: how much of the desktop shows through the window. The colours follow your Windows
-  accent colour and light or dark mode. The window is solid when "Transparency effects" is off in
-  Windows.
 - **Shortcut**: click it, press the new keys, then choose **Keep**. It needs Ctrl, Alt or Win with
   another key, or a function key.
+
+The window is a pane of frosted glass that follows light or dark mode in Windows. Its edge bends a
+picture of the desktop taken as the window opens, which is kept in memory only and never saved. The
+window is solid when "Transparency effects" is off in Windows.
 
 Hidden files and system folders such as `AppData` and `node_modules` are left out.
 
