@@ -1,0 +1,32 @@
+name: Mac build
+
+# Builds the Mac app for Apple silicon and uploads its disk image. It is not signed by Apple and not
+# part of a release yet: see packaging/README.md.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/actions/build-app/**"
+      - ".github/workflows/mac-build.yml"
+      - "packaging/**"
+      - "app/src-tauri/**"
+      - "engine/**"
+      - "scripts/build_engine.py"
+      - "scripts/smoke_*.py"
+      - "uv.lock"
+
+concurrency:
+  group: mac-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15 # the oldest macOS that the locked OpenCV runs on
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-app
+        with:
+          bundle: dmg
+          installer: "*.dmg"
+          artifact: instafind-mac

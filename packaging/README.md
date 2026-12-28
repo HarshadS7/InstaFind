@@ -7,8 +7,8 @@ uv run python scripts/build_engine.py        # writes packaging/dist/instafind-e
 packaging/dist/instafind-engine/instafind-engine --port 8765 --data-dir <dir> --models-dir <dir>
 ```
 
-PyInstaller cannot cross-compile. Build on each target platform (Windows first, so use a Windows
-machine or a GitHub Actions `windows-latest` runner).
+PyInstaller cannot cross-compile, so build on the platform you are packaging for, or let GitHub
+Actions do it (below).
 
 ## First measurements (macOS arm64, Python 3.13, 2026-12-17)
 
@@ -25,7 +25,8 @@ slower and tends to trigger antivirus scans on Windows.
 
 ## What is not decided or tested
 
-- An installer signature: Windows warns about an unknown publisher.
+- An installer signature: Windows warns about an unknown publisher, and macOS blocks the app at first.
+- The Mac app on a real Mac since OCR and the glass were added.
 - Laptops other than GitHub's Windows machine, and real document collections.
 
 ## How the app runs the engine
@@ -53,16 +54,36 @@ build (`InstaFind.app`, 160 MB: engine 120, model 33) starts its bundled engine 
 and stops it on quit. The Windows build checks the same with the installed app. Not checked: the restart
 button in the UI.
 
-## Windows build in CI
+## Builds in CI
 
-`.github/workflows/windows-build.yml` runs on `windows-latest`: fetch the model, build the engine,
-smoke-test it (`scripts/smoke_engine.py`: index, search, thumbnail, OCR), build the NSIS installer, install and use it
-(`scripts/smoke_install.py`), upload it as the `instafind-windows` artifact. Triggers: manual run, `v*`
-tags, and PRs touching packaging, the Tauri shell or the engine. It takes about 11 minutes.
+| Workflow | Runs on | Artifact | Triggers |
+|---|---|---|---|
+| `windows-build.yml` | `windows-latest` | `instafind-windows` (NSIS installer) | manual, `v*` tags, PRs |
+| `mac-build.yml` | `macos-15` | `instafind-mac` (disk image) | manual, PRs |
+
+PRs only trigger them when they touch packaging, the Tauri shell or the engine. Both use the steps in
+`.github/actions/build-app`: fetch the model, build the engine, smoke-test it (`scripts/smoke_engine.py`:
+index, search, thumbnail, OCR), build the installer, check its size, install and use it
+(`scripts/smoke_install.py`), upload it. The Windows build takes about 11 minutes.
 
 To release, set `version` in `app/src-tauri/tauri.conf.json`, then push the matching tag (`v0.1.0` for
 `0.1.0`; the build fails if they differ). The tested installer is published as `InstaFind-Setup.exe`, so
 <https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind-Setup.exe> is always the newest.
+
+## The Mac build
+
+It needs **Apple silicon and macOS 15**: `onnxruntime` has no Intel build and OpenCV asks for macOS 15.
+`minimumSystemVersion` in `app/src-tauri/tauri.bundle.conf.json` has to follow the locked wheels.
+
+Tags do not release it yet, because it is not signed with an Apple Developer ID. It is only signed "ad
+hoc" (`signingIdentity: "-"`), so macOS blocks a downloaded copy until the user allows it: open it
+once, then choose **Open Anyway** under System Settings, Privacy & Security.
+
+The hardened runtime is off. Apple requires it for notarization; turning it on also takes the
+`com.apple.security.automation.apple-events` entitlement, or opening PDFs at a page stops working.
+
+What differs from Windows: a plain window instead of the glass, and no battery or idle detection, so
+indexing always runs as if plugged in.
 
 ## Size budget
 
