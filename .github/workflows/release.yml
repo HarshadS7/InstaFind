@@ -1,0 +1,44 @@
+name: Release
+
+# A v* tag builds both apps and publishes them as one GitHub release, only if both pass.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-build.yml
+
+  mac:
+    uses: ./.github/workflows/mac-build.yml
+
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: instafind-windows
+          path: windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: instafind-mac
+          path: mac
+
+      # The file names must stay the same: the releases/latest/download/ links depend on them.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv windows/*.exe InstaFind-Setup.exe
+          mv mac/*.dmg InstaFind.dmg
+          cat > notes.md <<'NOTES'
+          **Mac:** needs Apple silicon and macOS 15 or later. The app is not signed with an Apple
+          Developer ID, so macOS blocks it at first: open it once, then choose **Open Anyway** under
+          System Settings, Privacy & Security.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" InstaFind-Setup.exe InstaFind.dmg --verify-tag \
+            --title "InstaFind $GITHUB_REF_NAME" --notes-file notes.md --generate-notes

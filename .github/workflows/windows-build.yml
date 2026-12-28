@@ -1,11 +1,10 @@
 name: Windows build
 
 # Builds and tests the Windows installer.
-# A v* tag also publishes the installer as a GitHub release, which the website links to.
+# release.yml also calls it for a v* tag.
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
+  workflow_call:
   pull_request:
     paths:
       - ".github/actions/build-app/**"
@@ -40,23 +39,3 @@ jobs:
           bundle: nsis
           installer: "*.exe"
           artifact: instafind-windows
-
-  release:
-    if: github.ref_type == 'tag'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: instafind-windows
-
-      # The file name must stay the same: releases/latest/download/InstaFind-Setup.exe depends on it.
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          mv ./*.exe InstaFind-Setup.exe
-          gh release create "$GITHUB_REF_NAME" InstaFind-Setup.exe --verify-tag --title "InstaFind $GITHUB_REF_NAME" --generate-notes
