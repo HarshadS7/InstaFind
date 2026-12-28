@@ -60,6 +60,10 @@ smoke-test it (`scripts/smoke_engine.py`: index, search, thumbnail, OCR), build 
 (`scripts/smoke_install.py`), upload it as the `instafind-windows` artifact. Triggers: manual run, `v*`
 tags, and PRs touching packaging, the Tauri shell or the engine. It takes about 11 minutes.
 
+To release, set `version` in `app/src-tauri/tauri.conf.json`, then push the matching tag (`v0.1.0` for
+`0.1.0`; the build fails if they differ). The tested installer is published as `InstaFind-Setup.exe`, so
+<https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind-Setup.exe> is always the newest.
+
 ## Size budget
 
 `docs/plan.md` §2 sets **installer < 200 MB**. First Windows CI run (2026-12-17): installer **55 MB**,
