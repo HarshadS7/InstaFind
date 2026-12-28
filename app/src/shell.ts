@@ -9,6 +9,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { exit } from "@tauri-apps/plugin-process";
 import { saveSettings } from "./api/client";
+import type { Quote } from "./api/types";
 import { refreshGlass } from "./glass";
 import { initHotkey } from "./hotkey";
 
@@ -74,6 +75,18 @@ export async function pickFolder(): Promise<string | null> {
 
 /** Open a file in the system's default app for its type. */
 export const openExternally = (path: string): Promise<void> => openPath(path);
+
+/** Open a PDF in the default app at `page`, highlighting `quotes`, as far as that app allows. */
+export async function openPdfExternally(
+  path: string,
+  page: number | null,
+  quotes: Quote[] = [],
+): Promise<void> {
+  const target = { path, page, quotes };
+  if (page === null || !(await invoke<boolean>("open_pdf_at", { target }))) {
+    await openExternally(path);
+  }
+}
 
 // Tray items are created once; their text and state are updated as the engine reports in.
 let statusItem: MenuItem | null = null;

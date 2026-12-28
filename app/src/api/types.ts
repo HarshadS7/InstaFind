@@ -6,9 +6,18 @@ export type BBox = [number, number, number, number];
 
 export type ResultKind = "file" | "text" | "figure" | "image";
 
+/** Matched words exactly as they stand on the page, with a few words from either side. */
+export interface Quote {
+  before: string;
+  text: string;
+  after: string;
+}
+
 export interface Highlight {
   boxes: BBox[];
   page_size: [number, number];
+  /** Longest first. Empty for scans and figures, where other programs have no text to find. */
+  quotes: Quote[];
 }
 
 export interface Result {

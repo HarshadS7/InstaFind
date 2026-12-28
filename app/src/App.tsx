@@ -16,6 +16,7 @@ import {
   hideBar,
   initShell,
   openExternally,
+  openPdfExternally,
   resizeBar,
   resizeForPanel,
   resizeForViewer,
@@ -92,7 +93,10 @@ export default function App() {
   const open = (result: Result) => {
     const isPdf = result.path.toLowerCase().endsWith(".pdf");
     if (!isPdf || getPref("externalPdf")) {
-      void openExternally(result.path).catch(() => {});
+      const opened = isPdf
+        ? openPdfExternally(result.path, result.page, result.highlight?.quotes)
+        : openExternally(result.path);
+      void opened.catch(() => {});
       void hideBar();
       return;
     }

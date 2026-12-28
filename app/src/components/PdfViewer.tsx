@@ -7,7 +7,7 @@ import { fileUrl } from "../api/client";
 import type { Result } from "../api/types";
 import { useSearch } from "../hooks/useSearch";
 import { formatHotkey } from "../lib/format";
-import { openExternally } from "../shell";
+import { openPdfExternally } from "../shell";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -211,8 +211,8 @@ export function PdfViewer({ result, query, onClose }: Props) {
         </span>
         <button
           className="ext"
-          onClick={() => void openExternally(result.path).catch(() => {})}
-          title="Open in your default PDF app"
+          onClick={() => void openPdfExternally(result.path, pageNo, highlight?.quotes).catch(() => {})}
+          title="Open this page in your default PDF app"
         >
           Open in app
         </button>

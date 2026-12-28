@@ -6,6 +6,7 @@ mod backdrop;
 mod engine;
 #[cfg(windows)]
 mod glass;
+mod open_pdf;
 
 #[cfg(desktop)]
 use tauri::Emitter;
@@ -62,6 +63,7 @@ pub fn run() {
             engine::engine_state,
             engine::restart_engine,
             started_at_sign_in,
+            open_pdf::open_pdf_at,
             #[cfg(windows)]
             backdrop::capture_backdrop
         ])
