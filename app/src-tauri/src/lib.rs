@@ -4,8 +4,6 @@
 #[cfg(windows)]
 mod backdrop;
 mod engine;
-#[cfg(windows)]
-mod glass;
 mod open_pdf;
 
 #[cfg(desktop)]
@@ -65,27 +63,19 @@ pub fn run() {
             started_at_sign_in,
             open_pdf::open_pdf_at,
             #[cfg(windows)]
+            backdrop::share_backdrop,
+            #[cfg(windows)]
             backdrop::capture_backdrop
         ])
         .setup(|app| {
             let engine = app.state::<engine::Engine>();
             engine.start(app.handle());
             #[cfg(windows)]
-            if let Some(window) = app.get_webview_window("main")
-                && let Err(error) = glass::apply(&window)
-            {
-                eprintln!("no glass effect: {error}"); // older Windows: see-through without blur
-            }
+            app.manage(backdrop::Backdrop::default());
             // Menu-bar style app on macOS: no Dock icon, no app switcher entry.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             Ok(())
-        })
-        .on_window_event(|_window, _event| {
-            #[cfg(windows)]
-            if let tauri::WindowEvent::Resized(size) = _event {
-                glass::resize(*size, _window.scale_factor().unwrap_or(1.0));
-            }
         })
         .build(tauri::generate_context!())
         .expect("error while building InstaFind")

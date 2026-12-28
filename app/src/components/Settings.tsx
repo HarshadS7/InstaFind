@@ -4,6 +4,8 @@ import type { Settings as EngineSettings } from "../api/types";
 import { useAutostart } from "../hooks/useAutostart";
 import { useFolders } from "../hooks/useFolders";
 import { getPref, setPref } from "../lib/prefs";
+import { hasGlass } from "../glass";
+import { AppearanceSettings } from "./AppearanceSettings";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 
 interface Props {
@@ -78,6 +80,13 @@ export function Settings({ settings, status, refresh, onClose, onShowWelcome }: 
             Pause indexing
           </label>
         </section>
+
+        {hasGlass() && (
+          <section>
+            <h3>Appearance</h3>
+            <AppearanceSettings />
+          </section>
+        )}
 
         <section>
           <h3>Startup</h3>

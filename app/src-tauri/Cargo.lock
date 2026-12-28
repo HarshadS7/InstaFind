@@ -61,8 +61,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
+ "webview2-com",
  "windows",
- "windows-numerics",
 ]
 
 [[package]]

@@ -10,7 +10,7 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { exit } from "@tauri-apps/plugin-process";
 import { saveSettings } from "./api/client";
 import type { Quote } from "./api/types";
-import { refreshGlass } from "./glass";
+import { startGlass, stopGlass } from "./glass";
 import { initHotkey } from "./hotkey";
 
 /** Whether Windows started the app at sign-in, rather than the user opening it. */
@@ -45,12 +45,15 @@ export async function resizeForPanel(): Promise<void> {
 
 export async function showBar(): Promise<void> {
   await win.center();
-  if (!(await win.isVisible())) await refreshGlass(VIEWER_WIDTH);
+  if (!(await win.isVisible())) await startGlass();
   await win.show();
   await win.setFocus();
 }
 
-export const hideBar = (): Promise<void> => win.hide();
+export async function hideBar(): Promise<void> {
+  stopGlass();
+  await win.hide();
+}
 
 export async function toggleBar(): Promise<void> {
   if (await win.isVisible()) await hideBar();

@@ -2,8 +2,8 @@
 // settings contract (folders, paused) stays small.
 const PREFIX = "instafind.";
 
-type Flag = "onboarded" | "externalPdf";
-type Value = "hotkey";
+type Flag = "onboarded" | "externalPdf" | "stillGlass";
+type Value = "hotkey" | "appearance";
 
 export const getValue = (name: Value): string | null => localStorage.getItem(PREFIX + name);
 

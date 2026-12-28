@@ -7,7 +7,6 @@
   --edge: color-mix(in srgb, CanvasText 20%, transparent);
   --fill: color-mix(in srgb, CanvasText 8%, transparent);
   --pressed: color-mix(in srgb, CanvasText 16%, transparent);
-  --window-radius: 28px; /* keep equal to CORNER_RADIUS in src-tauri/src/glass.rs */
   --radius: 18px;
   --radius-small: 10px;
 }
@@ -15,28 +14,29 @@ html, body, #root { margin: 0; height: 100%; }
 body { background: Canvas; color: CanvasText; }
 * { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 
-/* The glass, from back to front: the blurred desktop (glass.rs), enough of the window's own colour
-   to keep text readable on any desktop, the bent edge (lib/glassRenderer.ts), then the page. */
+/* The glass: a pane drawn by lib/glassRenderer.ts, then the page. glass.ts sets the light or dark
+   scheme and the corners. */
 .glass, .glass body { background: transparent; }
-.glass body {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--window-radius);
-}
-/* Not on body itself: a page's own background ignores rounded corners. */
+.glass body { position: relative; overflow: hidden; border-radius: var(--window-radius); }
+.glass #root { position: relative; }
+.pane { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* A soft glow in the glass's own colour, so text stands out from whatever shows through. */
+.see-through #root { text-shadow: 0 0 3px Canvas, 0 0 8px color-mix(in srgb, Canvas 70%, transparent); }
+.see-through .page, .see-through .primary { text-shadow: none; }
+/* Without a picture of the desktop, or with "Transparency effects" off in Windows Settings. Not on
+   body itself: a page's own background ignores rounded corners. */
 .glass body::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: color-mix(in srgb, Canvas 66%, transparent);
+  background: Canvas;
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
-.glass-edge { position: absolute; inset: 0; width: 100%; height: 100%; }
-.glass #root { position: relative; }
-/* "Transparency effects" is off in Windows Settings. */
+.see-through body::before { display: none; }
 @media (prefers-reduced-transparency: reduce) {
-  .glass body::before { background: Canvas; box-shadow: inset 0 0 0 1px var(--edge); }
-  .glass-edge { display: none; }
+  .see-through body::before { display: block; }
+  .pane { display: none; }
 }
 
 /* Shared controls */
@@ -255,6 +255,42 @@ input[type="checkbox"] { accent-color: CanvasText; }
 .folder-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-list li button { height: 24px; border: 0; padding: 0 8px; background: transparent; font-size: 16px; }
 .check { display: flex; align-items: center; gap: 8px; }
+.appearance { display: grid; gap: 10px; }
+.slider, .option { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 14px; }
+.slider { grid-template-columns: 130px 1fr 52px; }
+.slider output { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.slider input {
+  appearance: none;
+  height: 6px;
+  margin: 0;
+  border-radius: 3px;
+  background: var(--edge);
+}
+.slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.panel .choices [aria-pressed="true"] { background: var(--pressed); box-shadow: 0 0 0 2px CanvasText; }
+.panel .swatch, .choices input[type="color"] {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+}
+.panel .swatch:not(:disabled):hover { filter: brightness(1.15); }
+.choices input[type="color"] {
+  overflow: hidden;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+  cursor: pointer;
+}
+.choices input[type="color"]::-webkit-color-swatch-wrapper { opacity: 0; }
 .shortcut { display: flex; align-items: center; gap: 10px; }
 .panel .shortcut .keys { min-width: 170px; height: 34px; font-weight: 600; }
 .panel .shortcut .recording { border-color: CanvasText; box-shadow: 0 0 0 3px var(--edge); }
