@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InstaFind: search your files by what you remember</title>
+  <meta name="description" content="Offline search for Windows and Mac. Type what you remember and InstaFind opens the right file at the right page, with the words highlighted.">
+  <meta name="theme-color" content="#eef2fb">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="mosaic.js" defer></script>
+  <script src="glass.js" defer></script>
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <div class="page" id="top">
+    <canvas class="mosaic" aria-hidden="true"></canvas>
+
+    <nav class="nav glass lens" aria-label="Main">
+      <a class="brand" href="#top"><img src="mark.svg" alt="" width="28" height="28">InstaFind</a>
+      <a class="quiet" href="https://github.com/HarshadS7/InstaFind">GitHub</a>
+      <a class="button small" href="#install">Download</a>
+    </nav>
+
+    <header class="hero wrap">
+      <h1>You remember the idea. InstaFind finds the page.</h1>
+      <p>Press a hotkey and type what you remember, in your own words. InstaFind digs through your PDFs, notes, slides and scans, then opens the exact page.</p>
+      <div class="downloads">
+        <a class="button" href="https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind-Setup.exe">Download for Windows</a>
+        <a class="button alt" href="https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind.dmg">Download for Mac</a>
+      </div>
+      <small>Free, offline, no account<span id="release"></span><br>Mac needs Apple silicon and macOS 15 or later</small>
+    </header>
+
+    <div class="demo wrap">
+      <div class="window glass lens" role="img" aria-label="InstaFind finding a page from a description, then opening it with the words highlighted">
+        <div class="query"><span id="query">why processes wait for each other forever</span></div>
+
+        <div class="example on" data-query="why processes wait for each other forever">
+          <ul>
+            <li><b>Operating Systems.pdf</b> <span>p. 212 · Deadlocks</span><p>…when <mark>each one waits for a resource held by another</mark>…</p></li>
+            <li><b>Lecture 9.pptx</b> <span>p. 14</span><p>Circular wait: <mark>every process waits for the next</mark> one</p></li>
+            <li><b>Exam notes.docx</b> <span>p. 3</span><p>Deadlock needs four conditions, all <mark>at the same time</mark></p></li>
+          </ul>
+          <div class="viewer">
+            <div class="viewer-bar"><i>←</i><b>Operating Systems.pdf</b><span>212</span></div>
+            <div class="sheet">
+              <h3>7.2 Deadlocks</h3>
+              <p>Processes compete for a limited number of resources. If one is not free, the process waits until it is.</p>
+              <p>A set of processes is deadlocked when <mark>each one waits for a resource held by another</mark>. None of them can ever run again.</p>
+              <p>Four conditions must hold at once for this to happen.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="example" data-query="diagram of a resource graph">
+          <ul>
+            <li><b>Operating Systems.pdf</b> <span>figure · p. 214</span><p>Figure 7.3 <mark>Resource graph</mark> with a cycle</p></li>
+            <li><b>Lecture 9.pptx</b> <span>figure · p. 16</span><p><mark>Resource allocation graph</mark>, before and after</p></li>
+            <li><b>Tutorial 4.pdf</b> <span>p. 2</span><p>Draw the <mark>resource graph</mark> for the system below</p></li>
+          </ul>
+          <div class="viewer">
+            <div class="viewer-bar"><i>←</i><b>Operating Systems.pdf</b><span>214</span></div>
+            <div class="sheet">
+              <p>An arrow from a process to a resource means it is waiting. An arrow back means it holds one.</p>
+              <div class="figure">
+                <svg viewBox="0 0 320 108" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" fill="currentColor" stroke="none"/></marker></defs>
+                  <circle cx="70" cy="54" r="21"/><circle cx="250" cy="54" r="21"/>
+                  <rect x="142" y="8" width="36" height="28" rx="2"/><rect x="142" y="72" width="36" height="28" rx="2"/>
+                  <g marker-end="url(#tip)"><path d="M89 44 140 24"/><path d="M180 24 230 43"/><path d="M231 65 181 85"/><path d="M140 85 91 66"/></g>
+                  <g fill="currentColor" stroke="none" font-size="14" text-anchor="middle"><text x="70" y="59">P1</text><text x="250" y="59">P2</text><text x="160" y="27">R1</text><text x="160" y="91">R2</text></g>
+                </svg>
+              </div>
+              <p class="caption">Figure 7.3 Resource graph with a cycle</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="example" data-query="Theorem 4.2">
+          <ul>
+            <li><b>Linear Algebra.pdf</b> <span>p. 97 · Eigenvalues</span><p><mark>Theorem 4.2</mark> Every real symmetric matrix is diagonalizable</p></li>
+            <li><b>Scanned notes.pdf</b> <span>p. 31</span><p>Proof uses <mark>Theorem 4.2</mark> and induction on n</p></li>
+            <li><b>Problem set 6.pdf</b> <span>p. 1</span><p>Use <mark>Theorem 4.2</mark> to show that A is diagonalizable</p></li>
+          </ul>
+          <div class="viewer">
+            <div class="viewer-bar"><i>←</i><b>Linear Algebra.pdf</b><span>97</span></div>
+            <div class="sheet">
+              <h3>4.3 Symmetric matrices</h3>
+              <p>Symmetric matrices turn out to be the friendliest of all.</p>
+              <p><mark>Theorem 4.2</mark> <em>Every real symmetric matrix is diagonalizable, and its eigenvectors can be chosen orthonormal.</em></p>
+              <p>The proof is by induction on the size of the matrix.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="picks" id="examples" role="group" aria-label="Try a search"></div>
+    </div>
+
+    <main>
+      <section class="wrap">
+        <h2>Small app. Unreasonably good memory.</h2>
+        <div class="tiles">
+          <article class="glass wide">
+            <div class="match" aria-hidden="true"><q>the thing where memory never gets freed</q><q><mark>Memory leaks</mark> occur when a program…</q></div>
+            <h3>It gets what you mean</h3>
+            <p>Describe it badly and it still finds it. Know the exact term? That works too, in the same box.</p>
+          </article>
+          <article class="glass">
+            <div class="big" aria-hidden="true">0 bytes</div>
+            <h3>Uploaded. Ever.</h3>
+            <p>Your files are read, indexed and searched on your own computer.</p>
+          </article>
+          <article class="glass">
+            <div class="scan" aria-hidden="true">entropy always <mark>increases</mark> (ask about this!)</div>
+            <h3>Reads your scans</h3>
+            <p>Scanned pages and photos of text become searchable like everything else.</p>
+          </article>
+          <article class="glass wide">
+            <div class="keys" aria-hidden="true"><kbd>Alt</kbd><kbd>Shift</kbd><kbd class="space">Space</kbd></div>
+            <h3>One shortcut from anywhere</h3>
+            <p>The bar drops in over whatever you’re doing. Press Esc and it’s gone. The heavy indexing waits until you’re plugged in or away from the keyboard.</p>
+          </article>
+          <article class="glass lens full">
+            <div>
+              <h3>Glass you can tune</h3>
+              <p>On Windows, InstaFind is a live pane of glass over your desktop. These are four of its built-in looks. Pick one and watch this page change.</p>
+            </div>
+            <div class="picks" id="looks" role="group" aria-label="Glass look"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="wrap">
+        <div class="install glass" id="install">
+          <h2>Up and running in three steps</h2>
+          <ol>
+            <li><h3>Install it</h3><p>The app isn’t signed yet, so your computer will want a second opinion.</p><p><b>Windows:</b> choose <b>More info</b>, then <b>Run anyway</b>.</p><p><b>Mac:</b> open it once, then choose <b>Open Anyway</b> in System Settings, under Privacy &amp; Security.</p></li>
+            <li><h3>Pick your folders</h3><p>File names are searchable within seconds. The text inside follows, newest files first.</p></li>
+            <li><h3>Start typing</h3><p>Press <b>Alt+Shift+Space</b> (<b>⌥⇧Space</b> on a Mac) and describe what you’re after.</p></li>
+          </ol>
+          <div class="downloads">
+            <a class="button" href="https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind-Setup.exe">Download for Windows</a>
+            <a class="button alt" href="https://github.com/HarshadS7/InstaFind/releases/latest/download/InstaFind.dmg">Download for Mac</a>
+          </div>
+          <small>Curious first? <a href="https://github.com/HarshadS7/InstaFind">Read the source</a>.</small>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="footer">
+    <div class="giant" aria-hidden="true">InstaFind</div>
+    <div class="footer-row wrap">
+      <a class="brand" href="#top"><img src="mark.svg" alt="" width="28" height="28">InstaFind</a>
+      <nav aria-label="Footer">
+        <a href="https://github.com/HarshadS7/InstaFind/blob/main/docs/user-guide.md">User guide</a>
+        <a href="https://github.com/HarshadS7/InstaFind/releases">All versions</a>
+        <a href="https://github.com/HarshadS7/InstaFind">Source code</a>
+        <a href="#top">Back to top</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
