@@ -7,9 +7,10 @@ import json
 import pytest
 
 from bench import metrics
-from bench.harness import run_benchmark
+from bench.harness import run_benchmark, score
 from bench.queries import QueryError, check_documents, load_queries
 from bench.report import save, summaries
+from engine.contracts import Result, ResultKind
 from engine.readers.pdf import read_pdf
 from scripts.demo_pdf import DemoPage, build
 from tests.fakes import HashingEmbedder
@@ -65,6 +66,20 @@ def test_bad_query_lines_are_reported_with_their_number(tmp_path, bad, message):
     with pytest.raises(QueryError, match=message) as error:
         load_queries(path)
     assert "line 3" in str(error.value)
+
+
+def test_expected_text_and_queries_without_an_answer(tmp_path):
+    path = tmp_path / "q.jsonl"
+    lines = [
+        {"id": "e", "query": "x", "type": "text", "expect": "dead.?lock"},
+        {"id": "n", "query": "x", "type": "none"},
+    ]
+    path.write_text("\n".join(map(json.dumps, lines)), encoding="utf-8")
+    expect, none = load_queries(path)
+    results = [Result("a.pdf", "a.pdf", 1.0, ResultKind.TEXT, page=n) for n in (1, 2)]
+    assert score(expect, results, tmp_path, ["other", "A Deadlock"]) == (2, None)
+    assert score(none, results, tmp_path) == (None, None)
+    assert score(none, [], tmp_path) == (1, None)
 
 
 def test_end_to_end(tmp_path):

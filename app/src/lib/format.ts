@@ -63,3 +63,5 @@ export function statusText(
   }
   return `${status.pages.toLocaleString()} pages indexed`;
 }
+
+export const isPdf = (path: string) => path.toLowerCase().endsWith(".pdf");

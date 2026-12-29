@@ -30,3 +30,14 @@ def test_save_and_reload(tmp_path):
     index.add([7], _unit([1, 1])[None, :])
     index.save()
     assert [key for key, _ in VectorIndex(dim=2, path=path).search(_unit([1, 1]), k=1)] == [7]
+
+
+def test_similarity_survives_int8_storage():
+    vectors = np.random.default_rng(0).normal(size=(200, 384))
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    index = VectorIndex(dim=384)
+    index.add(range(200), vectors)
+    query = vectors[0] + vectors[1]
+    query /= np.linalg.norm(query)
+    for hits in (index.search(query, k=5), index.search_among(query, range(200), k=5)):
+        assert all(abs(score - vectors[key] @ query) < 0.005 for key, score in hits)

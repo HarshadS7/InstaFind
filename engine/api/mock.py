@@ -53,6 +53,7 @@ class MockBackend:
                 snippet=f"…a set of processes is deadlocked when each waits for {query}…",
                 highlight=Highlight(boxes=((72.0, 100.0, 280.0, 116.0),), page_size=_PAGE),
                 thumbnail="/thumb/1",
+                other_pages=(figure_page,),
             ),
             Result(
                 path=doc,

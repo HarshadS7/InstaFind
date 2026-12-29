@@ -10,9 +10,10 @@ from engine.contracts import BBox, Highlight, Result, ResultKind, Scope
 from engine.models.base import Reranker, TextEmbedder
 from engine.readers.render import is_image
 from engine.search.fuse import rrf
-from engine.search.keyword import FIGURE_WORDS, content_terms, query_terms, to_match
+from engine.search.group import one_per_file, without_copies
+from engine.search.keyword import FIGURE_WORDS, content_terms, is_typing, query_terms, to_match
 from engine.search.rerank import rerank
-from engine.search.snippet import make_snippet, matcher_for
+from engine.search.snippet import coverage, make_snippet, matcher_for
 from engine.store.db import PageRow, Store
 from engine.store.vectors import VectorIndex
 
@@ -33,9 +34,13 @@ class SearchConfig:
     # Rerank the top N with a cross-encoder. Off by default: ~270 ms for 20 on a laptop CPU,
     # over the whole 200 ms budget. Turn on once the benchmark shows it pays for itself.
     rerank_n: int = 0
-    # Meaning-only hits below this cosine similarity are noise. With bge-small on the sample
-    # benchmark, right pages score 0.70 or more and unrelated ones mostly below 0.6.
-    dense_min_similarity: float = 0.55
+    # A page is shown only if its meaning is close to the query, or it has most of its words.
+    # Close means at least `dense_min_similarity`, and not far behind the best page. Tuned on
+    # bench/conversational.jsonl for mdbr-leaf-ir; another model needs other numbers.
+    dense_min_similarity: float = 0.42
+    dense_max_gap: float = 0.08
+    min_coverage: float = 0.75  # share of the query's words, not counting stopwords
+    pool: int = 60  # best candidates checked for relevance
     # A scoped search compares every chunk in scope, up to this many. That is exact, and quick for
     # the usual case of one open document.
     exact_chunks: int = 20_000
@@ -70,7 +75,7 @@ def _as_figure(result: Result, row: PageRow, caption: str, box: BBox) -> Result:
     return replace(
         result,
         kind=ResultKind.FIGURE,
-        snippet=caption or result.snippet,
+        snippet=caption,
         highlight=Highlight(boxes=(box,), page_size=(row.width, row.height)),
     )
 
@@ -95,44 +100,77 @@ class Searcher:
         if not terms:
             return []
         cfg = self.config
-        keyword = self._keyword_pages(content_terms(terms), scope)
+        content = content_terms(terms)
         dense = self._dense_pages(query, scope)
+        named = self._file_names(content, scope, require_all=True)
         rankings = [
-            keyword,
+            self._keyword_pages(content, scope, is_typing(query, content)),
             dense.ranking,
-            self._file_names(terms, scope, require_all=True),
-            self._file_names(terms, scope, require_all=False),
+            named,
+            self._file_names(content, scope, require_all=False),
         ]
         weights = cfg.weights
         wants_figure = not FIGURE_WORDS.isdisjoint(terms)
+        subject = subject_of(terms) if wants_figure else content
         if wants_figure:
-            rankings.append(self._figure_pages(subject_of(terms), scope))
+            rankings.append(self._figure_pages(subject, scope))
             weights += (cfg.caption_weight,)
         fused = rrf(rankings, k=cfg.rrf_k, weights=weights)
 
         rerank_n = cfg.rerank_n if self.reranker else 0
-        want = max(limit, rerank_n)
-        top = fused[:want]
-        pages = self.store.page_rows([key[1] for key, _ in top if key[0] == "p"])
-        file_rows = self.store.files_by_id([key[1] for key, _ in top if key[0] == "f"])
+        top = fused[: max(limit, rerank_n, cfg.pool)]
+        # Looking inside one document lists its pages; anything wider lists files.
+        by_file = scope is None or not scope.paths
+
+        def covers(text: str) -> bool:
+            return coverage(text, subject or content) >= cfg.min_coverage
+
+        rows = self.store.page_rows([key[1] for key, _ in top if key[0] == "p"])
+        relevant = [
+            row
+            for (kind, item_id), _ in top
+            if kind == "p"
+            and (row := rows.get(item_id))
+            and (item_id in dense.score or covers(f"{row.chapter or ''} {row.text}"))
+        ]
+        pages = {row.id: row for row in (without_copies(relevant) if by_file else relevant)}
+        file_rows = {
+            file_id: file
+            for file_id, file in self.store.files_by_id(
+                [key[1] for key, _ in top if key[0] == "f"]
+            ).items()
+            if ("f", file_id) in named or covers(file.path)
+        }
         figures = self.store.page_figures(list(pages)) if wants_figure else {}
 
         results: list[Result] = []
         for (kind, item_id), score in top:
             if kind == "p" and (row := pages.get(item_id)):
-                result = self._page_result(row, terms, dense, score)
-                if (figure := pick_figure(figures.get(item_id, []), subject_of(terms))) is not None:
+                result = self._page_result(row, dense, score)
+                if (figure := pick_figure(figures.get(item_id, []), subject)) is not None:
                     result = _as_figure(result, row, *figure)
                 results.append(result)
             elif kind == "f" and (f := file_rows.get(item_id)):
                 results.append(Result(path=f.path, title=f.name, score=score, kind=ResultKind.FILE))
-        if rerank_n:
-            results = rerank(query, results, self.reranker, rerank_n)
-        return results[:limit]
 
-    def _page_result(
-        self, row: PageRow, terms: list[str], dense: _DenseHits, score: float
-    ) -> Result:
+        places = {(row.path, row.page_no): row for row in pages.values()}
+
+        def with_snippet(result: Result) -> Result:
+            row = places.get((result.path, result.page))
+            if row is None or result.snippet:
+                return result
+            anchor, size = dense.anchor.get(row.id), cfg.snippet_words
+            return replace(
+                result, snippet=make_snippet(row.text, terms, anchor=anchor, max_words=size)
+            )
+
+        if rerank_n:
+            results = rerank(query, [with_snippet(r) for r in results], self.reranker, rerank_n)
+        # Snippets are the slowest part of a search, so only the rows on show get one.
+        shown = (one_per_file(results) if by_file else results)[:limit]
+        return [with_snippet(r) for r in shown]
+
+    def _page_result(self, row: PageRow, dense: _DenseHits, score: float) -> Result:
         return Result(
             path=row.path,
             title=row.name,
@@ -140,12 +178,6 @@ class Searcher:
             kind=ResultKind.IMAGE if is_image(row.path) else ResultKind.TEXT,
             page=row.page_no,
             chapter=row.chapter,
-            snippet=make_snippet(
-                row.text,
-                terms,
-                anchor=dense.anchor.get(row.id),
-                max_words=self.config.snippet_words,
-            ),
             extra={"dense": dense.score.get(row.id, 0.0)},
         )
 
@@ -156,8 +188,8 @@ class Searcher:
         hits = self.store.search_captions_fts(match, self.config.caption_k, scope)
         return [("p", pid) for pid in hits]
 
-    def _keyword_pages(self, terms: list[str], scope: Scope | None) -> list[PageKey]:
-        match = to_match(terms)
+    def _keyword_pages(self, terms: list[str], scope: Scope | None, typing: bool) -> list[PageKey]:
+        match = to_match(terms, prefix_last=typing)
         if match is None:
             return []
         hits = self.store.search_pages_fts(match, self.config.keyword_k, scope)
@@ -179,8 +211,10 @@ class Searcher:
         vector = self.embedder.embed_queries([query])[0]
         chunk_hits = self._nearest_chunks(vector, scope)
         chunks = self.store.chunk_pages([cid for cid, _ in chunk_hits])
+        best = chunk_hits[0][1] if chunk_hits else 0.0
+        floor = max(self.config.dense_min_similarity, best - self.config.dense_max_gap)
         for chunk_id, similarity in chunk_hits:
-            if similarity < self.config.dense_min_similarity:
+            if similarity < floor:
                 break  # hits are sorted, the rest are weaker
             if chunk_id not in chunks:
                 continue  # chunk deleted since the vector was written

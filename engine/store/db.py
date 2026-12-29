@@ -8,10 +8,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from engine.contracts import BBox, FileRecord, PageRecord, Scope, Word
 from engine.store.scope import norm_path, scope_filter
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -44,13 +46,14 @@ CREATE TABLE IF NOT EXISTS pages (
     UNIQUE (file_id, page_no)
 );
 
+-- AUTOINCREMENT: an id is never used twice, so a vector left over from a deleted chunk can't be
+-- taken for a new one's.
 CREATE TABLE IF NOT EXISTS chunks (
-    id      INTEGER PRIMARY KEY,
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
     page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
     start   INTEGER NOT NULL,
     end     INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS chunks_page ON chunks(page_id);
 
 CREATE TABLE IF NOT EXISTS figures (
     id      INTEGER PRIMARY KEY,
@@ -111,6 +114,7 @@ END;
 
 # Kept apart from the tables: on an old database the columns exist only after `_migrate`.
 _INDEXES = """
+CREATE INDEX IF NOT EXISTS chunks_page ON chunks(page_id);
 CREATE INDEX IF NOT EXISTS files_norm_path ON files(norm_path(path));  -- for path scopes
 CREATE INDEX IF NOT EXISTS pages_embedded ON pages(embedded);
 CREATE INDEX IF NOT EXISTS pages_scanned ON pages(needs_ocr, file_id) WHERE has_text_layer = 0;
@@ -188,6 +192,36 @@ class Store:
         if "needs_ocr" not in page_columns:  # added in schema 3
             self.conn.execute("ALTER TABLE pages ADD COLUMN needs_ocr INTEGER NOT NULL DEFAULT 0")
             self.conn.execute("UPDATE pages SET needs_ocr = 1 WHERE has_text_layer = 0")
+        chunks_sql = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chunks'"
+        (table,) = self.conn.execute(chunks_sql).fetchone()
+        if "AUTOINCREMENT" not in table:  # added in schema 4; SQLite can't alter it in place
+            self.conn.commit()
+            # Older versions also kept a scan's chunk from before OCR next to the one from after.
+            self.conn.executescript(
+                f"""
+                BEGIN;
+                ALTER TABLE chunks RENAME TO old_chunks;
+                {table.replace("PRIMARY KEY", "PRIMARY KEY AUTOINCREMENT", 1)};
+                INSERT INTO chunks SELECT id, page_id, start, end FROM old_chunks c
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM old_chunks later WHERE later.page_id = c.page_id
+                    AND later.start = c.start AND later.id > c.id
+                );
+                DROP TABLE old_chunks;
+                COMMIT;
+                """
+            )
+
+    def text_model(self) -> str | None:
+        """The model that made the chunk embeddings, if known."""
+        row = self.conn.execute("SELECT value FROM meta WHERE key = 'text_model'").fetchone()
+        return row[0] if row else None
+
+    def set_text_model(self, name: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('text_model', ?)", (name,)
+            )
 
     def close(self) -> None:
         self.conn.close()
@@ -317,9 +351,13 @@ class Store:
             (file_id,),
         ).fetchone()[0]
 
-    def set_ocr_text(self, page_id: int, text: str, words: Iterable[Word]) -> None:
-        """Store what OCR read. The page then needs embedding, and so does its file."""
+    def set_ocr_text(self, page_id: int, text: str, words: Iterable[Word]) -> list[int]:
+        """Store what OCR read. The page then needs embedding, and so does its file. Returns the
+        removed chunk ids: a scanning app's stamp may have been embedded before."""
         with self.conn:
+            removed = self.conn.execute(
+                "DELETE FROM chunks WHERE page_id = ? RETURNING id", (page_id,)
+            ).fetchall()
             self.conn.execute(
                 "UPDATE pages SET text = ?, words = ?, needs_ocr = 0, embedded = 0 WHERE id = ?",
                 (text, _dump_words(words), page_id),
@@ -331,6 +369,7 @@ class Store:
                 """,
                 (page_id,),
             )
+        return [r[0] for r in removed]
 
     def unembedded_pages(self, file_id: int, limit: int) -> list[tuple[int, str]]:
         """Up to `limit` (page id, text) pairs not yet embedded, in page order."""
@@ -363,6 +402,34 @@ class Store:
                 ).fetchone()[0]
                 for start, end in spans
             ]
+
+    def chunk_ids(self) -> np.ndarray:
+        """Every chunk id."""
+        rows = self.conn.execute("SELECT id FROM chunks")
+        return np.fromiter((r[0] for r in rows), dtype=np.uint64)
+
+    def reset_embedding(self, chunk_ids: Sequence[int]) -> tuple[int, list[int]]:
+        """Mark the pages of these chunks, and their files, as not embedded, and delete all chunks
+        of those pages. Returns (number of pages, deleted chunk ids)."""
+        with self.conn:
+            self.conn.execute("CREATE TEMP TABLE lost(page_id INTEGER PRIMARY KEY)")
+            self.conn.executemany(
+                "INSERT OR IGNORE INTO lost SELECT page_id FROM chunks WHERE id = ?",
+                ((i,) for i in chunk_ids),
+            )
+            in_lost = "IN (SELECT page_id FROM lost)"
+            pages = self.conn.execute(f"UPDATE pages SET embedded = 0 WHERE id {in_lost}").rowcount
+            self.conn.execute(
+                f"""
+                UPDATE files SET embedded_mtime = NULL
+                WHERE id IN (SELECT file_id FROM pages WHERE id {in_lost})
+                """
+            )
+            deleted = self.conn.execute(
+                f"DELETE FROM chunks WHERE page_id {in_lost} RETURNING id"
+            ).fetchall()
+            self.conn.execute("DROP TABLE lost")
+        return pages, [r[0] for r in deleted]
 
     def add_figures(self, page_id: int, figures: Iterable[tuple[str, BBox]]) -> None:
         """Store the (caption, box) of each picture on a page."""

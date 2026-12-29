@@ -6,7 +6,7 @@ import re
 
 _WORD = re.compile(r"\S+")
 
-DEFAULT_WINDOW = 160  # words; bge-small sees up to 512 tokens
+DEFAULT_WINDOW = 160  # words; the text model sees up to 512 tokens
 DEFAULT_STRIDE = 128  # 32-word overlap so a sentence on a boundary isn't lost
 
 

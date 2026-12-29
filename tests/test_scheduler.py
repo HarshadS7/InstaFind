@@ -1,14 +1,15 @@
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
+from PIL import Image
 
 from engine.contracts import ScanEvent, ScanEventKind
 from engine.index.indexer import Indexer
 from engine.index.scheduler import Scheduler
 from engine.scan.records import file_record
 from engine.store.vectors import VectorIndex
-from tests.fakes import HashingEmbedder
+from tests.fakes import FakeOcr, HashingEmbedder
 from tests.helpers import make_file, make_page
 
 
@@ -211,3 +212,40 @@ def test_already_read_pages_embed_without_a_reader(store, power):
     sched.sync("C:/d", [f])
     sched.run_pending()
     assert not indexer.needs_embedding(f.path)
+
+
+def test_one_file_is_finished_before_the_next(store, power):
+    indexer = Indexer(store, VectorIndex(dim=64), HashingEmbedder(64))
+    sched = Scheduler(indexer, {"pdf": Reader(pages=40)}, power, embed_batch_pages=16)
+    sched.sync("C:/d", [make_file("C:/d/a.pdf", mtime=9), make_file("C:/d/b.pdf", mtime=1)])
+    sched.run_pending(max_steps=2 + 3)  # read both, then embed 16 + 16 + 8 pages
+    assert not indexer.needs_embedding("C:/d/a.pdf")
+    assert store.unembedded_pages(store.get_file("C:/d/b.pdf").id, 99)[0][1].startswith("page 1 ")
+
+
+def test_scans_of_one_file_come_before_the_next_file(store, power, monkeypatch):
+    monkeypatch.setattr("engine.index.indexer.render_page", lambda *_: Image.new("RGB", (8, 8)))
+
+    def read(path):
+        page = make_page(path, 1, "typed text")
+        return [page, replace(page, page_no=2, text="", has_text_layer=False)]
+
+    indexer = Indexer(store, VectorIndex(dim=64), HashingEmbedder(64), ocr=FakeOcr())
+    sched = Scheduler(indexer, {"pdf": read}, power)
+    sched.sync("C:/d", [make_file("C:/d/a.pdf", mtime=9), make_file("C:/d/b.pdf", mtime=1)])
+    sched.run_pending(max_steps=2 + 3)  # read both; embed a, read its scan, embed that text
+    assert len(indexer.vectors) == 2 and not indexer.needs_embedding("C:/d/a.pdf")
+    assert indexer.needs_ocr("C:/d/b.pdf")
+
+
+def test_vectors_are_saved_once_indexing_goes_quiet(store, power, reader, tmp_path):
+    path = tmp_path / "v.usearch"
+    indexer = Indexer(store, VectorIndex(64, path), HashingEmbedder(64))
+    sched = Scheduler(indexer, {"pdf": reader}, power, poll_seconds=0.05)
+    sched.start()
+    sched.sync("C:/d", [make_file("C:/d/a.pdf")])
+    deadline = time.monotonic() + 10
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    sched.stop()
+    assert len(VectorIndex(64, path)) == 2

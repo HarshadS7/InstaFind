@@ -10,7 +10,9 @@ changes) and from searches (`boost`). One worker thread runs it in priority orde
               is idle
 
 Pausing stops everything except OPENED work. Embedding and OCR run a few pages per step, so a
-newly opened PDF never waits behind a whole book.
+newly opened PDF never waits behind a whole book. Between steps the file keeps its place at the
+front: one file is finished, scans included, before the next begins. Taking turns would leave every
+large file half searchable until the whole folder is done.
 """
 
 from __future__ import annotations
@@ -82,8 +84,9 @@ class Scheduler:
         self.stats: Counter[str] = Counter()
 
         self._cv = threading.Condition()
-        # Heap entries point at `_jobs`; an entry whose priority no longer matches is stale.
-        self._heap: list[tuple[int, int, float, int, tuple[JobKind, str]]] = []
+        # Heap entries are (priority, is it slow work, newest first, turn, key). They point at
+        # `_jobs`; an entry whose priority no longer matches is stale.
+        self._heap: list[tuple[int, bool, float, int, tuple[JobKind, str]]] = []
         self._jobs: dict[tuple[JobKind, str], tuple[Priority, Job]] = {}
         self._seq = itertools.count()
         self._opened: set[str] = set()
@@ -92,6 +95,7 @@ class Scheduler:
         self._stopping = False
         self._thread: threading.Thread | None = None
         self._since_maintain = 0
+        self._unsaved = False  # vectors changed since they were last written to disk
 
     # ---------- feeding work ----------
 
@@ -160,14 +164,13 @@ class Scheduler:
             self._thread.start()
 
     def stop(self, timeout: float = 30.0) -> None:
-        """Finish the current step, then save the index."""
+        """Finish the current step. Whoever owns the index saves it afterwards."""
         with self._cv:
             self._stopping = True
             self._cv.notify_all()
         if self._thread is not None:
             self._thread.join(timeout)
             self._thread = None
-        self.indexer.maintain()
 
     def run_pending(self, max_steps: int | None = None) -> int:
         """Run allowed jobs on the calling thread until none are left. Returns steps run."""
@@ -196,13 +199,13 @@ class Scheduler:
         else:
             self._enqueue_deep(file.path, priority)
 
-    def _enqueue_deep(self, path: str, priority: Priority) -> None:
+    def _enqueue_deep(self, path: str, priority: Priority, *, first: bool = False) -> None:
         """Queue the slow work (tier 2) the file still needs."""
         priority = self._deep_priority(path, priority)
         if self.indexer.needs_embedding(path):
-            self._enqueue(Job(JobKind.EMBED, path), priority)
+            self._enqueue(Job(JobKind.EMBED, path), priority, first=first)
         if self.indexer.needs_ocr(path):
-            self._enqueue(Job(JobKind.OCR, path), priority)
+            self._enqueue(Job(JobKind.OCR, path), priority, first=first)
 
     def _deep_priority(self, path: str, asked: Priority) -> Priority:
         """Opened files go first; reading a file never makes the slow work on it urgent."""
@@ -223,8 +226,9 @@ class Scheduler:
                 self._opened.discard(path)
             self._enqueue(Job(JobKind.REMOVE, path), Priority.OPENED)
 
-    def _enqueue(self, job: Job, priority: Priority) -> None:
-        """Queue `job`, or update a queued copy: keep the more urgent priority, newest details."""
+    def _enqueue(self, job: Job, priority: Priority, *, first: bool = False) -> None:
+        """Queue `job`, or update a queued copy: keep the more urgent priority, newest details.
+        `first` puts it ahead of the other slow work of its priority."""
         with self._cv:
             current = self._jobs.get(job.key)
             if current is not None and current[0] <= priority:
@@ -232,7 +236,9 @@ class Scheduler:
                 return
             self._jobs[job.key] = (priority, job)
             newest_first = -(job.file.mtime if job.file else 0.0)
-            heapq.heappush(self._heap, (priority, job.kind, newest_first, next(self._seq), job.key))
+            turn = -next(self._seq) if first else next(self._seq)
+            is_slow = job.kind in (JobKind.EMBED, JobKind.OCR)
+            heapq.heappush(self._heap, (priority, is_slow, newest_first, turn, job.key))
             self._cv.notify()
 
     def _allowed(self, priority: Priority) -> bool:
@@ -281,6 +287,7 @@ class Scheduler:
             self.stats["failed"] += 1
             if job.kind == JobKind.TEXT and job.file is not None:
                 self._failed[job.path] = job.file.mtime  # don't retry until the file changes
+        self._unsaved = True
         self._since_maintain += 1
         if self._since_maintain >= self.maintain_every and self._allowed(Priority.BACKGROUND):
             self._since_maintain = 0
@@ -296,13 +303,13 @@ class Scheduler:
     def _embed_step(self, priority: Priority, job: Job) -> None:
         if self.indexer.embed_next(job.path, self.embed_batch_pages):
             # More pages wait: requeue, so more urgent work can run in between.
-            self._enqueue(job, self._deep_priority(job.path, priority))
+            self._enqueue(job, self._deep_priority(job.path, priority), first=True)
 
     def _ocr_step(self, priority: Priority, job: Job) -> None:
         if self.indexer.ocr_next(job.path):
-            self._enqueue(job, self._deep_priority(job.path, priority))
+            self._enqueue(job, self._deep_priority(job.path, priority), first=True)
             return
-        self._enqueue_deep(job.path, priority)  # the text just read needs embedding
+        self._enqueue_deep(job.path, priority, first=True)  # the text just read needs embedding
         with self._cv:
             more = any(kind == JobKind.OCR for kind, _ in self._jobs)
         if not more and self.indexer.ocr:
@@ -311,11 +318,17 @@ class Scheduler:
     def _loop(self) -> None:
         while True:
             with self._cv:
-                taken = None
+                taken = quiet = None
                 while not self._stopping and (taken := self._take()) is None:
+                    if quiet and self._unsaved:
+                        break
                     # Nothing allowed right now: sleep until new work arrives, or re-check
                     # power and idle state every `poll_seconds`.
-                    self._cv.wait(self.poll_seconds)
+                    quiet = not self._cv.wait(self.poll_seconds)
                 if self._stopping:
                     return
-            self._run(*taken)
+            if taken is None:
+                self._unsaved = False
+                self.indexer.save()
+            else:
+                self._run(*taken)

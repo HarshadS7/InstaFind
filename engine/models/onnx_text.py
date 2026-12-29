@@ -1,36 +1,29 @@
-"""BERT-style sentence embedder running on ONNX Runtime (default: bge-small-en-v1.5)."""
+"""Sentence embedder running on ONNX Runtime (default: mdbr-leaf-ir)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 
 from engine.models.base import l2_normalize
 from engine.models.runtime import CPU, DEFAULT_THREADS, load_tokenizer, make_session
 
-BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
-
-
-def pool(hidden: np.ndarray, mask: np.ndarray, mode: Literal["cls", "mean"]) -> np.ndarray:
-    """Collapse token states [batch, tokens, dim] into one vector per text."""
-    if mode == "cls":
-        return hidden[:, 0]
-    weights = mask[..., None].astype(np.float32)
-    return (hidden * weights).sum(axis=1) / np.maximum(weights.sum(axis=1), 1e-9)
+QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
 class OnnxTextEmbedder:
-    """Expects `model_dir` to hold an ONNX export and `tokenizer.json` (see `runtime`)."""
+    """Expects `model_dir` to hold `tokenizer.json` and an ONNX export with a `sentence_embedding`
+    output (see `runtime`). Only the first `dim` numbers of each vector are kept: the model is
+    trained so that they carry most of the meaning, and shorter vectors are quicker to search."""
 
     def __init__(
         self,
         model_dir: str | Path,
         *,
-        query_prefix: str = BGE_QUERY_PREFIX,
-        pooling: Literal["cls", "mean"] = "cls",
+        query_prefix: str = QUERY_PREFIX,
+        dim: int = 384,
         max_length: int = 512,
         batch_size: int = 32,
         threads: int = DEFAULT_THREADS,
@@ -41,9 +34,8 @@ class OnnxTextEmbedder:
         self.tokenizer = load_tokenizer(model_dir, max_length)
         self._input_names = {i.name for i in self.session.get_inputs()}
         self.query_prefix = query_prefix
-        self.pooling = pooling
         self.batch_size = batch_size
-        self.dim = int(self.session.get_outputs()[0].shape[-1])
+        self.dim = dim
 
     def embed_queries(self, texts: Sequence[str]) -> np.ndarray:
         return self._embed([self.query_prefix + t for t in texts])
@@ -67,5 +59,5 @@ class OnnxTextEmbedder:
         feeds = {"input_ids": ids, "attention_mask": mask}
         if "token_type_ids" in self._input_names:
             feeds["token_type_ids"] = np.zeros_like(ids)
-        hidden = self.session.run(None, feeds)[0]
-        return l2_normalize(pool(hidden, mask, self.pooling))
+        (vectors,) = self.session.run(["sentence_embedding"], feeds)
+        return l2_normalize(vectors[:, : self.dim])

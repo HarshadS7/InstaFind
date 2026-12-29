@@ -6,10 +6,16 @@ import re
 
 _TOKEN = re.compile(r"\w+")
 
-# Common words that match almost every page: they slow FTS down and add no signal.
+# Common words that match almost every page, and the filler of a query typed the way people talk
+# ("i remember something about the one where..."). They slow FTS down and drown out the real words.
 STOPWORDS = frozenset(
     "a an and are as at be by for from has in is it of on or that the this to was were with"
-    " what which who how why when where showing shows about between".split()
+    " what which who how why when where showing shows about between"
+    " i me my we our you your they them its he she his her"
+    " do does did don doesn didn can could will would should not no so if than then there"
+    " these those some something someone somewhere somehow thing things stuff one ones"
+    " remember recall maybe really like keeps"
+    " s t ll ve re".split()
 )
 
 
@@ -29,6 +35,14 @@ def content_terms(terms: list[str]) -> list[str]:
     """Drop stopwords, unless that would leave nothing."""
     kept = [t for t in terms if t not in STOPWORDS]
     return kept or terms
+
+
+def is_typing(query: str, terms: list[str]) -> bool:
+    """Is the last of `terms` the word the query ends in, perhaps unfinished? Shorter beginnings
+    fit too many words to be worth completing."""
+    last = _TOKEN.findall(query)[-1:]
+    ends_in_word = bool(query) and not query[-1].isspace()
+    return ends_in_word and terms[-1:] == [w.lower() for w in last] and len(terms[-1]) >= 4
 
 
 def to_match(

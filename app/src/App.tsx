@@ -9,7 +9,7 @@ import { listHeight, ResultList } from "./components/ResultList";
 import { Settings } from "./components/Settings";
 import { useEngineStatus } from "./hooks/useEngineStatus";
 import { useSearch } from "./hooks/useSearch";
-import { formatHotkey, statusText } from "./lib/format";
+import { formatHotkey, isPdf, statusText } from "./lib/format";
 import { getPref, setPref } from "./lib/prefs";
 import {
   autoHideSuspended,
@@ -91,9 +91,9 @@ export default function App() {
   }, [height, viewing, panel]);
 
   const open = (result: Result) => {
-    const isPdf = result.path.toLowerCase().endsWith(".pdf");
-    if (!isPdf || getPref("externalPdf")) {
-      const opened = isPdf
+    const pdf = isPdf(result.path);
+    if (!pdf || getPref("externalPdf")) {
+      const opened = pdf
         ? openPdfExternally(result.path, result.page, result.highlight?.quotes)
         : openExternally(result.path);
       void opened.catch(() => {});

@@ -108,4 +108,5 @@ class Result:
     snippet: str = ""
     highlight: Highlight | None = None
     thumbnail: str | None = None
+    other_pages: tuple[int, ...] = ()  # more matching pages of the same file, best first
     extra: dict[str, float] = field(default_factory=dict)  # debug scores per signal

@@ -29,8 +29,9 @@ They talk over HTTP on 127.0.0.1. The contracts are in `engine/contracts.py` and
 | 1 | Page text, chapters, captions | As soon as the file is read, newest first |
 | 2 | Embeddings, OCR | Plugged in or idle; right away for a PDF the user opens |
 
-Jobs are small (a few pages), so urgent work never waits behind a whole book. Pausing stops
-everything except files the user opens.
+Jobs are small (a few pages), so urgent work never waits behind a whole book. Within a priority, one
+file is finished, scans included, before the next begins. Pausing stops everything except files the
+user opens.
 
 ## Search
 
@@ -39,6 +40,11 @@ names matching every word, and file names matching any word. When the query asks
 ("diagram", "figure", …) figure captions join as a fifth. A scope (one document, some folders) is
 applied inside each ranking, so nothing outside it takes up places.
 
+Filler words ("i remember something about…") are ignored. A page is shown only if its meaning is close
+to the query or it has most of the query's words, so a search can find nothing. The limits are in
+`SearchConfig`; check a change to them with `bench/conversational.jsonl`. Results are one per file,
+with the file's other matching pages listed, except when searching inside one document.
+
 ## Rules worth knowing
 
 - **One lock.** The store and the vector index are not thread-safe. Searches and index writes share
@@ -46,6 +52,11 @@ applied inside each ranking, so nothing outside it takes up places.
 - **PDFium is not thread-safe**, even across documents. Hold `readers/pdfium.LOCK` around every call.
 - **Boxes** are in page units with the origin at the top-left of the page *as shown*, after
   cropping and rotation. PDFium does the conversion, which matches what pdf.js draws.
+- **The vector file lags behind the database**, which is saved at every step. It is saved once
+  indexing goes quiet and before the engine quits. At the next start `Indexer.repair` re-queues
+  whatever a crash lost.
+- **Vectors belong to one model.** The database records which text model made them. If it changes,
+  `Indexer.use_model` drops them and every page is embedded again in the background.
 - **Files are the truth.** Everything in the data folder can be deleted and rebuilt.
 - **No network.** The engine binds to 127.0.0.1, rejects other web pages by `Host` and `Origin`, and
   serves only files that are in the index.

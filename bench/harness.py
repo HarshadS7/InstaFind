@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import shutil
+import sqlite3
 import tempfile
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from bench import metrics
 from bench.queries import Answer, Query
-from engine.api.real import RealBackend
+from engine.api.real import DATABASE, VECTORS, RealBackend
 from engine.contracts import ReadPages, Result
 from engine.index.indexer import Indexer
 from engine.models.base import TextEmbedder
@@ -64,15 +66,47 @@ def _index_corpus(indexer: Indexer, corpus: Path, readers: Mapping[str, ReadPage
     return IndexStats(files, pages, time.perf_counter() - started, tuple(failed))
 
 
+def _open_read_only(index: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"{(index / DATABASE).resolve().as_uri()}?mode=ro", uri=True)
+
+
+def index_model(index: Path) -> str | None:
+    """The text model that made an engine data folder's vectors."""
+    with closing(_open_read_only(index)) as conn:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'text_model'").fetchone()
+    return row[0] if row else None
+
+
+def _copy_index(index: Path, target: Path) -> None:
+    """Copy an engine data folder's index, so a benchmark never touches the original."""
+    source = _open_read_only(index)
+    copy = sqlite3.connect(target / DATABASE)
+    try:
+        source.backup(copy)  # unlike a file copy, this includes what is still in the WAL
+    finally:
+        copy.close()
+        source.close()
+    shutil.copyfile(index / VECTORS, target / VECTORS)
+
+
 @contextmanager
 def _open_index(
-    corpus: Path, embedder: TextEmbedder, readers: Mapping[str, ReadPages]
+    corpus: Path,
+    embedder: TextEmbedder,
+    readers: Mapping[str, ReadPages],
+    index: Path | None = None,
 ) -> Iterator[tuple[RealBackend, IndexStats]]:
     with tempfile.TemporaryDirectory(prefix="instafind-bench-") as tmp:
-        store = Store(Path(tmp) / "bench.sqlite")
+        if index is not None:
+            _copy_index(index, Path(tmp))
+        store = Store(Path(tmp) / DATABASE)
         try:
-            vectors = VectorIndex(embedder.dim, Path(tmp) / "vectors.usearch")
-            stats = _index_corpus(Indexer(store, vectors, embedder), corpus, readers)
+            vectors = VectorIndex(embedder.dim, Path(tmp) / VECTORS)
+            if index is None:
+                stats = _index_corpus(Indexer(store, vectors, embedder), corpus, readers)
+            else:
+                counts = store.counts()
+                stats = IndexStats(counts["files"], counts["pages"], 0.0)
             yield RealBackend(store, vectors, embedder), stats
         finally:
             store.close()  # Windows can't delete an open database
@@ -84,11 +118,29 @@ def _matches(result: Result, answer: Answer, corpus: Path) -> bool:
     return same_doc and (answer.page is None or result.page == answer.page)
 
 
-def score(query: Query, results: Sequence[Result], corpus: Path) -> tuple[int | None, bool | None]:
-    """Rank of the first correct result, and whether its highlight hits the answer box."""
-    rank = metrics.first_correct_rank(
-        [any(_matches(r, a, corpus) for a in query.answers) for r in results]
-    )
+def _page_texts(store: Store, results: Sequence[Result]) -> list[str]:
+    """The full text of each result's page; empty for a file found by name."""
+    sql = """
+        SELECT p.text FROM pages p JOIN files f ON f.id = p.file_id
+        WHERE f.path = ? AND p.page_no = ?
+    """
+    rows = [store.conn.execute(sql, (r.path, r.page)).fetchone() for r in results]
+    return [row[0] if row else "" for row in rows]
+
+
+def score(
+    query: Query, results: Sequence[Result], corpus: Path, texts: Sequence[str] = ()
+) -> tuple[int | None, bool | None]:
+    """Rank of the first correct result, and whether its highlight hits the answer box. `texts`
+    holds the page text of each result, for queries with an `expect`. A "none" query is answered
+    correctly by no results at all."""
+    if query.type == "none":
+        return (None if results else 1), None
+    correct = [any(_matches(r, a, corpus) for a in query.answers) for r in results]
+    if query.expect is not None:
+        found = [query.expect.search(text) is not None for text in texts]
+        correct = [a or b for a, b in zip(correct, found, strict=True)]
+    rank = metrics.first_correct_rank(correct)
     boxed = [a for a in query.answers if a.box is not None]
     if not boxed:
         return rank, None
@@ -106,11 +158,13 @@ def run_benchmark(
     embedder: TextEmbedder,
     readers: Mapping[str, ReadPages],
     repeat: int = 5,
+    index: Path | None = None,
 ) -> BenchResult:
+    """`index` is an engine data folder to search instead of indexing `corpus` from scratch."""
     if repeat < 1:
         raise ValueError("repeat must be at least 1")
     corpus = corpus.resolve()  # the walker reports resolved paths
-    with _open_index(corpus, embedder, readers) as (backend, stats):
+    with _open_index(corpus, embedder, readers, index) as (backend, stats):
         for query in queries[:WARMUP_QUERIES]:
             backend.search(query.query, None, LIMIT)
         outcomes: list[Outcome] = []
@@ -120,6 +174,7 @@ def run_benchmark(
                 started = time.perf_counter()
                 results = backend.search(query.query, None, LIMIT)
                 latencies.append((time.perf_counter() - started) * 1000)
-            rank, hit = score(query, results, corpus)
+            texts = _page_texts(backend.store, results) if query.expect else ()
+            rank, hit = score(query, results, corpus, texts)
             outcomes.append(Outcome(query.id, query.query, query.type, rank, hit, tuple(latencies)))
     return BenchResult(stats, tuple(outcomes))

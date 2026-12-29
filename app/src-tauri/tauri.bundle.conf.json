@@ -2,7 +2,7 @@
   "bundle": {
     "resources": {
       "../../packaging/dist/instafind-engine/": "engine/",
-      "../../models/bge-small-en-v1.5/": "models/bge-small-en-v1.5/"
+      "../../models/mdbr-leaf-ir/": "models/mdbr-leaf-ir/"
     },
     "macOS": {
       "minimumSystemVersion": "15.0",

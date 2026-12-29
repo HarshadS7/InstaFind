@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { thumbUrl } from "../api/client";
 import type { Result } from "../api/types";
+import { isPdf } from "../lib/format";
 
 export const ROW_HEIGHT = 64;
 export const MESSAGE_HEIGHT = 48;
@@ -25,6 +26,28 @@ function metaLine(r: Result): string {
   if (r.page !== null) parts.push(`p. ${r.page}`);
   if (r.chapter) parts.push(r.chapter);
   return parts.join(" · ");
+}
+
+/** Buttons for the file's other matching pages. Only PDFs can be opened at a page. */
+function OtherPages({ result, onOpen }: { result: Result; onOpen: (result: Result) => void }) {
+  if (result.other_pages.length === 0 || !isPdf(result.path)) return null;
+  return (
+    <span className="other-pages">
+      also
+      {result.other_pages.map((page) => (
+        <button
+          key={page}
+          title={`Open page ${page}`}
+          onClick={(e) => {
+            e.stopPropagation(); // the row would open its own page
+            onOpen({ ...result, page, highlight: null });
+          }}
+        >
+          {page}
+        </button>
+      ))}
+    </span>
+  );
 }
 
 interface Props {
@@ -64,7 +87,10 @@ export function ResultList({ results, selected, message, onSelect, onOpen }: Pro
           )}
           <div className="text">
             <div className="title">{r.title}</div>
-            <div className="meta">{metaLine(r)}</div>
+            <div className="meta">
+              {metaLine(r)}
+              <OtherPages result={r} onOpen={onOpen} />
+            </div>
             {r.snippet && <div className="snippet">{r.snippet}</div>}
           </div>
         </li>

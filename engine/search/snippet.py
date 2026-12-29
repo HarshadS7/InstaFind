@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from functools import lru_cache
 
 _WORD = re.compile(r"\S+")
+_TOKEN = re.compile(r"[^\W_]+")  # as FTS splits them, so "laser_formulas.pdf" is three
 _STRIP = re.compile(r"^\W+|\W+$")
 _ENDING = re.compile(r"(?:ing|ed|es|(?<!s)s)$")
 _MIN_ROOT = 3
@@ -42,6 +43,13 @@ class TermMatcher:
 def matcher_for(terms: tuple[str, ...]) -> TermMatcher:
     """One matcher per query, shared by everything that looks at its results."""
     return TermMatcher(terms)
+
+
+def coverage(text: str, terms: Sequence[str]) -> float:
+    """Share of `terms` that appear in the text, up to their endings."""
+    match = matcher_for(tuple(terms))
+    found = {term for word in set(_TOKEN.findall(text)) for term in match(word)}
+    return len(found) / len(terms) if terms else 0.0
 
 
 def _same_root(a: str, b: str) -> bool:

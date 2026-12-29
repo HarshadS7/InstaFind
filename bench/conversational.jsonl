@@ -1,0 +1,30 @@
+{"id": "c01", "query": "that thing where two processes are stuck waiting for each other forever", "type": "text", "expect": "deadlock"}
+{"id": "c02", "query": "i remember something about a tree that keeps itself balanced after you insert stuff", "type": "text", "expect": "avl|red.black|self.balanc|height.balanc"}
+{"id": "c03", "query": "the one where you break a table into smaller ones so there is no repeated data", "type": "text", "expect": "normali[sz]|decompos"}
+{"id": "c04", "query": "how does the cpu guess which way an if statement will go", "type": "text", "expect": "branch predict|predict.{0,20}branch"}
+{"id": "c05", "query": "way to find the shortest route between cities on a map", "type": "text", "expect": "shortest.path"}
+{"id": "c06", "query": "what was that sorting method that picks a pivot", "type": "text", "expect": "quick.?sort"}
+{"id": "c07", "query": "fast memory close to the processor that stores recently used stuff", "type": "text", "expect": "cache"}
+{"id": "c08", "query": "structure where looking something up takes the same time no matter how many items", "type": "text", "expect": "hash"}
+{"id": "c09", "query": "like a pile of plates the last one you put is the first you take", "type": "text", "expect": "lifo|last.in"}
+{"id": "c10", "query": "the thing where two computers say hello three times before they start talking", "type": "text", "expect": "three.way|3.way"}
+{"id": "c11", "query": "how to check whether some bits got flipped while sending", "type": "text", "expect": "parity|crc|checksum|error.detect"}
+{"id": "c12", "query": "turning website names into ip addresses", "type": "text", "expect": "dns|domain name"}
+{"id": "c13", "query": "splitting instruction work into stages so several can overlap", "type": "text", "expect": "pipelin"}
+{"id": "c14", "query": "either the whole transaction happens or nothing happens", "type": "text", "expect": "atomic"}
+{"id": "c15", "query": "two people changing the same record at the same time and messing it up", "type": "text", "expect": "concurren|lost update"}
+{"id": "c16", "query": "when a function keeps calling itself", "type": "text", "expect": "recurs"}
+{"id": "c17", "query": "going through a graph level by level visiting all neighbours first", "type": "text", "expect": "breadth.first|bfs"}
+{"id": "c18", "query": "picking the best looking option at each step and hoping it works out", "type": "text", "expect": "greedy"}
+{"id": "c19", "query": "saving answers to small problems so you dont compute them again", "type": "text", "expect": "dynamic programming|memoi"}
+{"id": "c20", "query": "column that uniquely identifies each row in a table", "type": "text", "expect": "primary key|candidate key|superkey"}
+{"id": "c21", "query": "linking one table to another using its column", "type": "text", "expect": "foreign key|join"}
+{"id": "c22", "query": "sender slows down so it does not overwhelm the receiver", "type": "text", "expect": "flow control"}
+{"id": "c23", "query": "device talks to memory directly without bothering the cpu", "type": "text", "expect": "dma|direct memory"}
+{"id": "c24", "query": "people waiting in a line first come first served structure", "type": "text", "expect": "fifo|queue"}
+{"id": "n01", "query": "asdf qwerty banana helicopter", "type": "none"}
+{"id": "n02", "query": "best chicken biryani recipe", "type": "none"}
+{"id": "n03", "query": "cheap flight tickets to goa", "type": "none"}
+{"id": "n04", "query": "symptoms of vitamin d deficiency", "type": "none"}
+{"id": "n05", "query": "who won the cricket world cup", "type": "none"}
+{"id": "n06", "query": "guitar chords for beginners", "type": "none"}

@@ -135,7 +135,7 @@ class Indexer:
             now = self.store.get_file(path)
             if now is None or now.indexed_mtime != row.indexed_mtime:
                 return None
-            self.store.set_ocr_text(page_id, text, words)
+            self.vectors.remove(self.store.set_ocr_text(page_id, text, words))
             return self.store.count_scans(now.id)
 
     def remove_file(self, path: str) -> None:
@@ -161,12 +161,40 @@ class Indexer:
             row = self.store.get_file(path)
             return bool(self.ocr and row and self.store.count_scans(row.id))
 
-    def maintain(self) -> None:
-        """Compact the keyword index and persist the vector index. Run when idle."""
+    def use_model(self, name: str) -> None:
+        """Drop the vectors if another text model made them, as the two can't be compared.
+        `repair` then queues every page again. Run once at start-up, before it."""
         with self.lock:
-            self.store.optimize()
+            if self.store.text_model() != name:
+                self.vectors.clear()
+                self.save()  # first, so a crash here can't leave old vectors under the new name
+                self.store.set_text_model(name)
+
+    def repair(self) -> int:
+        """Make the vector index and the database agree again. Run once at start-up.
+
+        The database is saved at every step but the vectors only now and then, so after a crash
+        some pages count as embedded without having vectors, and some vectors belong to chunks
+        that are gone. Returns the number of pages that need embedding again.
+        """
+        with self.lock:
+            stored, chunks = self.vectors.keys(), self.store.chunk_ids()
+            self.vectors.remove(np.setdiff1d(stored, chunks))
+            pages, leftover = self.store.reset_embedding(np.setdiff1d(chunks, stored).tolist())
+            self.vectors.remove(np.intersect1d(np.asarray(leftover, np.uint64), stored))
+        return pages
+
+    def save(self) -> None:
+        """Write the vector index to disk. The database saves itself at every step."""
+        with self.lock:
             if self.vectors.path is not None:
                 self.vectors.save()
+
+    def maintain(self) -> None:
+        """Compact the keyword index and save. Run when idle."""
+        with self.lock:
+            self.store.optimize()
+            self.save()
 
     def _recognize(
         self, path: str, page_no: int, page_size: tuple[float, float]

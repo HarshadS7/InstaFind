@@ -76,6 +76,10 @@ Sources: [Fenn site](https://www.usefenn.com/) · [Pipeline Monk review](https:/
 | Main embedder | **bge-small-en-v1.5** (33M, 384-d, 512 tokens, MIT, ONNX) | Retrieval score 51.68; small; mature | snowflake-arctic-embed-s (51.98, Apache-2.0) |
 | Reranker | **jina-reranker-v1-tiny-en** (33M, BEIR 48.54, Apache-2.0, ONNX) | Small, 8k context | ms-marco-MiniLM-L6-v2 (22.7M, BEIR 48.64) |
 
+**Changed 2026-12-29:** the main embedder is now **mdbr-leaf-ir** (23M, Apache-2.0, ONNX; BEIR 53.55
+against 51.65 for bge-small **(self)**). It also did better on our own queries; see
+`docs/search-quality-context.md`.
+
 **Decided 2026-12-14: English only for now.** If we add other languages later, the main embedder becomes bekko-embedding-v1-a25m (25M active parameters, MIT, ONNX; MMTEB retrieval 57.5 **(self)**) or multilingual-e5-small.
 
 **Rejected:**

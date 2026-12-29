@@ -80,7 +80,7 @@ The targets get re-checked after the Phase 0 baseline and adjusted to real numbe
 | Job | Model |
 |---|---|
 | File and folder names | potion-base-8M |
-| Page text | bge-small-en-v1.5 |
+| Page text | mdbr-leaf-ir (replaced bge-small-en-v1.5 on 29 December 2026) |
 | Reranking the top results | jina-reranker-v1-tiny-en |
 | Page images | ColModernVBERT |
 | Figure boxes | PP-DocLayout-S |
@@ -140,6 +140,7 @@ Result(
     kind: "file" | "text" | "figure" | "image",
     highlight: { boxes: list[BBox], page_size, quotes: list[{ before, text, after }] },
     thumbnail: str | None,
+    other_pages: list[int],             # more matching pages of the same file, best first
 )
 ```
 

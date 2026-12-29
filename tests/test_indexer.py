@@ -111,3 +111,34 @@ def test_embed_next_works_in_batches(indexer):
     assert indexer.embed_next(f.path, max_pages=2) == 0
     assert not indexer.needs_embedding(f.path) and len(indexer.vectors) == 5
     assert indexer.embed_next(f.path) is None
+
+
+def test_repair_after_a_crash_lost_vector_updates(store, tmp_path):
+    path = tmp_path / "v.usearch"
+    indexer = Indexer(store, VectorIndex(64, path), HashingEmbedder(64))
+    kept, edited, added = (make_file(f"C:/{name}.pdf") for name in ("kept", "edited", "added"))
+    for file in (kept, edited):
+        indexer.index_pages(file, [make_page(file.path, 1, "first version")])
+    indexer.maintain()
+    for file in (edited, added):  # in the database, but never saved to the vector file
+        indexer.index_pages(file, [make_page(file.path, 1, "second version")])
+
+    restarted = Indexer(store, VectorIndex(64, path), HashingEmbedder(64))
+    assert restarted.repair() == 2
+    assert not restarted.needs_embedding(kept.path)
+    assert restarted.embed_file(edited.path) and restarted.embed_file(added.path)
+    assert sorted(restarted.vectors.keys()) == sorted(store.chunk_ids())
+    assert restarted.repair() == 0
+
+
+def test_changing_the_text_model_embeds_everything_again(store, tmp_path):
+    path = tmp_path / "v.usearch"
+    indexer = Indexer(store, VectorIndex(64, path), HashingEmbedder(64))
+    indexer.use_model("old")
+    book = make_file("C:/a.pdf")
+    indexer.index_pages(book, [make_page(book.path, 1, "deadlock")])
+    indexer.use_model("old")
+    assert len(indexer.vectors) == 1 and indexer.repair() == 0
+    indexer.use_model("new")
+    assert len(VectorIndex(64, path)) == 0  # gone on disk too, in case of a crash
+    assert indexer.repair() == 1 and indexer.needs_embedding(book.path)

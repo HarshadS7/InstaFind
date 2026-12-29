@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from engine.contracts import BBox
 
-QUERY_TYPES = ("text", "diagram", "scanned", "filename")
+QUERY_TYPES = ("text", "diagram", "scanned", "filename", "none")
 
 
 class QueryError(ValueError):
@@ -29,6 +30,7 @@ class Query:
     type: str
     answers: tuple[Answer, ...]
     line: int
+    expect: re.Pattern[str] | None = None  # a page whose text matches is correct too
 
 
 def _text(item: dict, key: str) -> str:
@@ -64,21 +66,33 @@ def _answer(item: object) -> Answer:
     return Answer(PurePosixPath(doc).as_posix(), page, box)
 
 
+def _pattern(value: str) -> re.Pattern[str]:
+    try:
+        return re.compile(value, re.IGNORECASE)
+    except re.error as error:
+        raise ValueError(f"'expect' is not a valid pattern: {error}") from error
+
+
 def _query(item: object, line: int) -> Query:
     if not isinstance(item, dict):
         raise ValueError("expected a JSON object")
     query_type = item.get("type")
     if query_type not in QUERY_TYPES:
         raise ValueError(f"'type' must be one of {', '.join(QUERY_TYPES)}")
-    answers = item.get("answers")
-    if not isinstance(answers, list) or not answers:
-        raise ValueError("'answers' must be a non-empty list")
+    answers = item.get("answers", [])
+    expect = None if item.get("expect") is None else _pattern(_text(item, "expect"))
+    if query_type == "none":
+        if answers or expect:
+            raise ValueError("a 'none' query has no 'answers' or 'expect'")
+    elif not isinstance(answers, list) or not (answers or expect):
+        raise ValueError("'answers' must be a non-empty list, unless there is an 'expect'")
     return Query(
         _text(item, "id"),
         _text(item, "query"),
         query_type,
         tuple(_answer(a) for a in answers),
         line,
+        expect,
     )
 
 

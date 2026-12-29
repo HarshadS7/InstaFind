@@ -25,7 +25,7 @@ also needs the Visual Studio Build Tools with the "Desktop development with C++"
 
 ```
 uv sync
-uv run python scripts/fetch_models.py    # about 70 MB, once
+uv run python scripts/fetch_models.py    # about 60 MB, once
 uv run python -m engine.api              # engine on http://127.0.0.1:8765
 
 cd app

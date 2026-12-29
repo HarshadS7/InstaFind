@@ -28,6 +28,9 @@ Type what you remember, in your own words.
 | Esc | Close the bar, or go back from a page |
 | Ctrl+, | Settings |
 
+Each file is listed once, at its best page. For a PDF, the numbers after **also** are other pages that
+match: click one to open it there. If nothing fits well, InstaFind says so instead of guessing.
+
 ## Read a PDF
 
 PDFs open inside InstaFind at the right page. Ctrl+F searches within the document, Enter and

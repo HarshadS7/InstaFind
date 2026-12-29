@@ -30,7 +30,7 @@ runs:
 
     - name: Fetch models
       shell: pwsh
-      run: uv run python scripts/fetch_models.py bge-small-en-v1.5
+      run: uv run python scripts/fetch_models.py mdbr-leaf-ir
 
     - name: Build the engine
       shell: pwsh

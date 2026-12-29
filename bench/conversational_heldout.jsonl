@@ -1,0 +1,40 @@
+{"id": "h01", "query": "when the computer spends all its time moving pages in and out and gets nothing done", "type": "text", "expect": "thrash"}
+{"id": "h02", "query": "programs think they have more memory than the machine really has", "type": "text", "expect": "virtual memory"}
+{"id": "h03", "query": "each process gets a small slice of time and then goes to the back of the line", "type": "text", "expect": "round.robin"}
+{"id": "h04", "query": "list the jobs in an order so that nothing comes before what it depends on", "type": "text", "expect": "topological"}
+{"id": "h05", "query": "slowing down when the network is too crowded", "type": "text", "expect": "congestion"}
+{"id": "h06", "query": "cutting the list in half every time to find a number", "type": "text", "expect": "binary search"}
+{"id": "h07", "query": "split the array in two sort both halves and put them back together", "type": "text", "expect": "merge.?sort"}
+{"id": "h08", "query": "connecting all the points with the least total wire and no loops", "type": "text", "expect": "spanning.tree|kruskal|\\bprim.?s\\b"}
+{"id": "h09", "query": "go as deep as you can down one path then back up", "type": "text", "expect": "depth.first|\\bdfs\\b|backtrack"}
+{"id": "h10", "query": "problems nobody knows how to solve quickly but answers are easy to check", "type": "text", "expect": "np.?.?(complete|hard)|nondeterministic polynomial"}
+{"id": "h11", "query": "how the running time grows as the input gets bigger", "type": "text", "expect": "time complexity|asymptotic|big.?o|order of growth"}
+{"id": "h12", "query": "hiding the inner details of an object and only exposing methods", "type": "text", "expect": "encapsulat|data hiding|information hiding|abstraction"}
+{"id": "h13", "query": "a class getting stuff from its parent class", "type": "text", "expect": "\\binherit"}
+{"id": "h14", "query": "the box that decides which network to send a packet to next", "type": "text", "expect": "\\brouters?\\b|\\brouting\\b|next.hop"}
+{"id": "h15", "query": "seven layers of networking", "type": "text", "expect": "\\bosi\\b.{0,40}(model|layer)|seven.layer"}
+{"id": "h16", "query": "protocol that does not care if packets get lost", "type": "text", "expect": "\\budp\\b|user datagram|connectionless|unreliable"}
+{"id": "h17", "query": "locking a message with one key and opening it with a different one", "type": "text", "expect": "public.key|asymmetric|\\brsa\\b"}
+{"id": "h18", "query": "extra structure on a table that makes lookups faster", "type": "text", "expect": "\\bindex(es|ing|ed)?\\b"}
+{"id": "h19", "query": "undoing changes when something fails halfway through a database update", "type": "text", "expect": "roll.?back|recovery|undo"}
+{"id": "h20", "query": "finding the hardware address when you only know the ip", "type": "text", "expect": "\\barp\\b|address resolution"}
+{"id": "h21", "query": "little circuit that remembers one bit", "type": "text", "expect": "flip.?flop|latch"}
+{"id": "h22", "query": "machine with states that accepts or rejects a string", "type": "text", "expect": "finite automat|\\b[dn]fa\\b|turing machine|finite.state"}
+{"id": "h23", "query": "how a laptop gets an ip automatically when it joins the network", "type": "text", "expect": "\\bdhcp\\b"}
+{"id": "h24", "query": "nodes where each one points to the next one", "type": "text", "expect": "linked.?list"}
+{"id": "h25", "query": "same function name but behaves differently depending on the object", "type": "text", "expect": "polymorphi"}
+{"id": "h26", "query": "tree for storing words letter by letter like autocomplete", "type": "text", "expect": "\\btries?\\b"}
+{"id": "h27", "query": "two keys landing in the same slot of the table", "type": "text", "expect": "collision"}
+{"id": "h28", "query": "something that blocks unwanted traffic from coming into the network", "type": "text", "expect": "firewall"}
+{"id": "h29", "query": "walking downhill step by step to make the error smaller", "type": "text", "expect": "gradient descent"}
+{"id": "h30", "query": "making sure transactions running together give the same result as one after another", "type": "text", "expect": "serializab|serial schedule"}
+{"id": "h31", "query": "chopping a big network into smaller networks", "type": "text", "expect": "subnet"}
+{"id": "h32", "query": "device taps the processor on the shoulder when it needs attention", "type": "text", "expect": "interrupt"}
+{"id": "m01", "query": "how to change a flat tyre", "type": "none"}
+{"id": "m02", "query": "best beaches to visit in summer", "type": "none"}
+{"id": "m03", "query": "how long should i boil eggs", "type": "none"}
+{"id": "m04", "query": "exercises to lose belly fat", "type": "none"}
+{"id": "m05", "query": "wedding dress ideas", "type": "none"}
+{"id": "m06", "query": "how to train a puppy to sit", "type": "none"}
+{"id": "m07", "query": "lyrics of that old love song", "type": "none"}
+{"id": "m08", "query": "when to water tomato plants", "type": "none"}

@@ -31,6 +31,8 @@ export interface Result {
   highlight: Highlight | null;
   /** Path on the engine API, e.g. "/thumb/7". */
   thumbnail: string | null;
+  /** More matching pages of the same file, best first. */
+  other_pages: number[];
   /** Debug scores per signal. */
   extra: Record<string, number>;
 }

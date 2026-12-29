@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Mapping
 from dataclasses import asdict, replace
@@ -23,7 +24,11 @@ from engine.search.searcher import Searcher
 from engine.store.db import Store
 from engine.store.vectors import VectorIndex
 
-TEXT_MODEL = "bge-small-en-v1.5"
+log = logging.getLogger(__name__)
+
+TEXT_MODEL = "mdbr-leaf-ir"
+DATABASE = "instafind.sqlite"  # in the data folder
+VECTORS = "vectors.usearch"
 
 
 class RealBackend:
@@ -179,9 +184,13 @@ def open_engine(
         )
     data_dir.mkdir(parents=True, exist_ok=True)
     embedder = OnnxTextEmbedder(model_dir)
-    store = Store(data_dir / "instafind.sqlite")
-    vectors = VectorIndex(embedder.dim, data_dir / "vectors.usearch")
-    scheduler = Scheduler(Indexer(store, vectors, embedder, ocr=RapidOcr()), readers)
+    store = Store(data_dir / DATABASE)
+    vectors = VectorIndex(embedder.dim, data_dir / VECTORS)
+    indexer = Indexer(store, vectors, embedder, ocr=RapidOcr())
+    indexer.use_model(TEXT_MODEL)
+    if lost := indexer.repair():
+        log.warning("%d pages have no vectors; embedding them again", lost)
+    scheduler = Scheduler(indexer, readers)
     watcher = FolderWatcher(scheduler)
     backend = RealBackend(
         store,

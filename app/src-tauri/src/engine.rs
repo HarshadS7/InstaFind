@@ -20,6 +20,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const DEV_PORT: u16 = 8765;
 const START_TIMEOUT: Duration = Duration::from_secs(60);
+/// Long enough to finish the step it is on and save the index.
+const STOP_TIMEOUT: Duration = Duration::from_secs(8);
 const LOG_LIMIT: u64 = 1_000_000;
 const TAIL_LINES: usize = 12;
 
@@ -70,10 +72,23 @@ impl Engine {
         let _ = app.emit("engine-state", state);
     }
 
-    /// Stop the engine for good (app is quitting).
+    /// Stop the engine for good (app is quitting). Closing its stdin asks it to save and exit;
+    /// killing it right away would lose the vectors of everything indexed since the last save.
     pub fn stop(&self) {
         self.quitting.store(true, Ordering::SeqCst);
-        self.kill();
+        let Some(mut child) = self.inner.lock().unwrap().child.take() else {
+            return;
+        };
+        drop(child.stdin.take());
+        let asked = Instant::now();
+        while asked.elapsed() < STOP_TIMEOUT {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     fn kill(&self) {

@@ -15,7 +15,7 @@ Actions do it (below).
 | | |
 |---|---|
 | Frozen engine folder | **126 MB** (120 MiB) (`onnxruntime` is 75 MB of it; `tokenizers` 9, `numpy` 7, Python 12) |
-| Models (not in the folder) | bge-small int8 about 34 MB, plus the reranker if shipped |
+| Models (not in the folder) | mdbr-leaf-ir int8 about 24 MB, plus the reranker if shipped |
 | Start to ready | 1 to 2 s (the very first launch after a build is slower, probably macOS checking the new files) |
 | Memory after start | 45 MB with `--mock`, 150 MB with the real index and model |
 | Search results | same as running from source; 3 to 4 ms for a query |
@@ -35,7 +35,7 @@ slower and tends to trigger antivirus scans on Windows.
 
 - Release build: runs `<resources>/engine/instafind-engine`. Bundle it with
   `pnpm tauri build --config src-tauri/tauri.bundle.conf.json` after `scripts/build_engine.py` and
-  `scripts/fetch_models.py bge-small-en-v1.5`. The config puts the engine in `Resources/engine` and the
+  `scripts/fetch_models.py mdbr-leaf-ir`. The config puts the engine in `Resources/engine` and the
   model in `Resources/models`.
 - `tauri dev`: starts nothing; run `python -m engine.api` yourself on 8765. To try the real start-up
   path, set `INSTAFIND_ENGINE=<path to built engine>` (and `INSTAFIND_MODELS=<models dir>`).

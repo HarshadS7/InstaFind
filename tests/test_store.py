@@ -1,4 +1,5 @@
 from engine.contracts import BBox, PageRecord, Word
+from engine.store.db import Store
 from tests.helpers import make_file, make_page
 
 
@@ -129,3 +130,25 @@ def test_migrates_schema_1_database(tmp_path):
         assert s.unembedded_pages(1, limit=5) == [(2, "y")]  # page with chunks counts as done
         version = s.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         assert version == (str(SCHEMA_VERSION),)
+
+
+def test_migration_stops_chunk_ids_from_being_reused(tmp_path):
+    path = tmp_path / "v3.sqlite"
+    with Store(path) as old:
+        fid = old.upsert_file(make_file("C:/a.pdf"))
+        (page,), _ = old.replace_pages(fid, [make_page("C:/a.pdf", 1, "x")])
+        old.conn.executescript(
+            """
+            DROP TABLE chunks;
+            CREATE TABLE chunks (
+                id INTEGER PRIMARY KEY,
+                page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+                start INTEGER NOT NULL, end INTEGER NOT NULL
+            );
+            """
+        )
+        old.add_chunks(page, [(0, 3), (0, 1), (1, 2)])  # the first is from before OCR
+    with Store(path) as store:
+        assert list(store.chunk_ids()) == [2, 3]
+        store.conn.execute("DELETE FROM chunks")
+        assert store.add_chunks(page, [(0, 1)]) == [4]

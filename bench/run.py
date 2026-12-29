@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if not __package__:  # run as `python bench/run.py`
     sys.path.insert(0, str(ROOT))
 
-from bench.harness import run_benchmark  # noqa: E402
+from bench.harness import index_model, run_benchmark  # noqa: E402
 from bench.queries import QueryError, check_documents, load_queries  # noqa: E402
 from bench.report import save, to_markdown  # noqa: E402
 from engine.api.real import TEXT_MODEL  # noqa: E402
@@ -43,6 +43,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--models-dir", type=Path, default=ROOT / "models")
     parser.add_argument("--out", type=Path, default=BENCH / "reports")
     parser.add_argument("--repeat", type=_positive, default=5, help="timings per query")
+    parser.add_argument(
+        "--index", type=Path, help="search a copy of this engine data folder; skips indexing"
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -59,16 +62,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 1
 
+    if args.index and (made_by := index_model(args.index)) != TEXT_MODEL:
+        print(f"error: {args.index} was made by {made_by}, not {TEXT_MODEL}", file=sys.stderr)
+        return 1
+
     from engine.models.onnx_text import OnnxTextEmbedder  # heavy import
 
     result = run_benchmark(
-        args.corpus, queries, OnnxTextEmbedder(model_dir), _engine_readers(), args.repeat
+        args.corpus,
+        queries,
+        OnnxTextEmbedder(model_dir),
+        _engine_readers(),
+        args.repeat,
+        args.index,
     )
     settings = {
         "corpus": str(args.corpus),
         "queries": str(args.queries),
         "model": TEXT_MODEL,
         "repeat": args.repeat,
+        "index": str(args.index) if args.index else None,
     }
     json_path, md_path = save(result, args.out, settings)
     print(to_markdown(result))
