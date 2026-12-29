@@ -62,7 +62,7 @@ mark { border-radius: 3px; padding: 0 2px; background: var(--mark); color: inher
   background: var(--face);
   box-shadow: 0 0 0 1px rgb(60 82 145 / 0.14), 0 12px 24px -10px rgb(40 60 120 / 0.55);
   color: var(--fill);
-  transition: color 0.3s;
+  transition: color 0.3s, transform 0.25s, box-shadow 0.25s;
 }
 .button, .picks button { --face: #202843; --fill: #fff; }
 .button.alt, .picks button:not([aria-pressed="true"]) { --face: #fff; --fill: #202843; }
@@ -85,7 +85,12 @@ mark { border-radius: 3px; padding: 0 2px; background: var(--mark); color: inher
   box-shadow: inset 0 2px 2px rgb(255 255 255 / 0.65), inset 0 -5px 9px rgb(30 50 115 / 0.28);
 }
 @media (hover: hover) {
-  :is(.button, .picks button):hover { color: var(--face); }
+  :is(.button, .picks button):hover {
+    color: var(--face);
+    transform: translateY(-3px);
+    box-shadow: 0 0 0 1px rgb(60 82 145 / 0.14), 0 20px 32px -10px rgb(40 60 120 / 0.7);
+  }
+  :is(.button, .picks button):active { transform: none; }
   :is(.button, .picks button):hover::before { transform: translate(-50%, -50%); }
 }
 .downloads { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
