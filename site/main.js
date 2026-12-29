@@ -17,6 +17,13 @@
     return press;
   };
 
+  // The outline that draws the name in the headline, one tspan per letter.
+  if (!reduceMotion) {
+    const name = document.querySelector(".draw");
+    const letters = [...name.textContent].map((letter, i) => `<tspan style="--i:${i}">${letter}</tspan>`);
+    name.insertAdjacentHTML("afterbegin", `<svg aria-hidden="true"><text y="1">${letters.join("")}</text></svg>`);
+  }
+
   // The dark button is the one for the visitor's computer; the page starts with Windows.
   if (/Mac/.test(navigator.userAgent)) {
     document.querySelectorAll(".downloads .button").forEach((button) => button.classList.toggle("alt"));

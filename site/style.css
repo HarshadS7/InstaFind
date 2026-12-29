@@ -2,6 +2,7 @@
   --paper: #eef2fb;
   --ink: #141a2e;
   --soft: #46506b;
+  --name: #2f5fdc; /* InstaFind in the headline */
   --mark: #ffe169; /* the highlighter */
   --floor: #cfdcf8; /* the footer, seen under the page as it lifts */
   /* The glass. main.js swaps these when a visitor picks one of the app's looks. */
@@ -49,21 +50,44 @@ mark { border-radius: 3px; padding: 0 2px; background: var(--mark); color: inher
     0 24px 50px -18px rgb(40 60 120 / 0.28);
   transition: background 0.4s;
 }
-.button {
-  display: inline-block;
-  padding: 15px 30px;
+/* Buttons: dark ones fill with white on hover, white ones (.alt, and picks not chosen) with dark. The fill
+   is a circle that rises from the bottom edge (::before);
+   the light and shade that make them bulge lie on top of it (::after), so they never look flat. */
+.button, .picks button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 0;
   border-radius: 99px;
-  background: linear-gradient(#2b3557, var(--ink));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 14px 28px -10px rgb(20 26 46 / 0.6);
-  color: #fff;
-  font-weight: 620;
-  text-decoration: none;
-  transition: transform 0.2s, box-shadow 0.2s;
+  background: var(--face);
+  box-shadow: 0 0 0 1px rgb(60 82 145 / 0.14), 0 12px 24px -10px rgb(40 60 120 / 0.55);
+  color: var(--fill);
+  transition: color 0.3s;
 }
-.button:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 20px 34px -10px rgb(20 26 46 / 0.65); }
-.button:active { transform: none; }
-.alt { background: linear-gradient(#fff, #eaf0fc); box-shadow: inset 0 0 0 1px #fff, 0 14px 28px -12px rgb(40 60 120 / 0.5); color: var(--ink); }
-.alt:hover { box-shadow: inset 0 0 0 1px #fff, 0 20px 34px -12px rgb(40 60 120 / 0.55); }
+.button, .picks button { --face: #202843; --fill: #fff; }
+.button.alt, .picks button:not([aria-pressed="true"]) { --face: #fff; --fill: #202843; }
+.button { display: inline-block; padding: 15px 30px; font-weight: 620; text-decoration: none; }
+.button::before, .picks button::before, .button::after, .picks button::after { content: ""; position: absolute; z-index: -1; }
+.button::before, .picks button::before {
+  top: 100%;
+  left: 50%;
+  width: 170%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--fill);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.button::after, .picks button::after {
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(rgb(255 255 255 / 0.3), transparent 45%, rgb(30 50 115 / 0.14));
+  box-shadow: inset 0 2px 2px rgb(255 255 255 / 0.65), inset 0 -5px 9px rgb(30 50 115 / 0.28);
+}
+@media (hover: hover) {
+  :is(.button, .picks button):hover { color: var(--face); }
+  :is(.button, .picks button):hover::before { transform: translate(-50%, -50%); }
+}
 .downloads { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .small { padding: 8px 18px; font-size: 0.93rem; }
 
@@ -84,6 +108,18 @@ mark { border-radius: 3px; padding: 0 2px; background: var(--mark); color: inher
 .hero h1 { max-width: 12.5em; margin-inline: auto; }
 .hero p { max-width: 35em; margin: 24px auto 32px; font-size: 1.16rem; color: var(--soft); }
 .hero small { display: block; margin-top: 16px; }
+
+/* The name draws itself letter by letter, then fills from the left. main.js adds the outline, a 1px
+   box on the text's baseline that the letters spill out of. */
+.draw, .draw > span { display: inline-block; }
+.draw { color: var(--name); }
+.draw svg { width: 1px; height: 1px; margin-right: -1px; overflow: visible; }
+.draw text { fill: none; stroke: var(--name); stroke-width: 2.4px; stroke-linejoin: round; stroke-linecap: round; animation: settle 0.5s 2.5s both; }
+.draw tspan { stroke-dasharray: 7em; animation: draw 1.6s calc(var(--i) * 0.05s) cubic-bezier(0.25, 0.46, 0.45, 0.94) both; }
+.draw svg + span { animation: fill 0.8s 1.8s ease-in-out both; }
+@keyframes draw { from { stroke-dashoffset: 7em; } to { stroke-dashoffset: 0; } }
+@keyframes settle { from { stroke: #8eb0f7; } } /* the outline ends in the name's own colour */
+@keyframes fill { from { clip-path: inset(-0.2em 100% -0.2em -0.1em); } to { clip-path: inset(-0.2em -0.1em); } }
 
 /* The app's window: type, find, open */
 .demo { max-width: 780px; }
@@ -123,9 +159,7 @@ mark { border-radius: 3px; padding: 0 2px; background: var(--mark); color: inher
 
 .picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .demo .picks { margin-top: 22px; }
-.picks button { padding: 9px 17px; border: 0; border-radius: 99px; background: rgb(255 255 255 / 0.72); box-shadow: inset 0 0 0 1px #fff, 0 2px 8px -2px rgb(40 60 120 / 0.25); color: var(--ink); font: inherit; font-size: 0.92rem; cursor: pointer; transition: background 0.2s; }
-.picks button:hover { background: #fff; }
-.picks [aria-pressed="true"] { background: var(--ink); box-shadow: none; color: #fff; }
+.picks button { padding: 9px 17px; font: inherit; font-size: 0.92rem; cursor: pointer; }
 
 /* Why it's good */
 main section { padding-top: 130px; }
