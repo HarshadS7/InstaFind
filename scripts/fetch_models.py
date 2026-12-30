@@ -14,6 +14,10 @@ MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
 # name -> (Hugging Face repo, {remote path: local file name})
 MODELS: dict[str, tuple[str, dict[str, str]]] = {
+    "bge-small-en-v1.5": (
+        "Xenova/bge-small-en-v1.5",
+        {"onnx/model_quantized.onnx": "model_quantized.onnx", "tokenizer.json": "tokenizer.json"},
+    ),
     "mdbr-leaf-ir": (
         "MongoDB/mdbr-leaf-ir",
         {

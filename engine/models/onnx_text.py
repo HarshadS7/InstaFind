@@ -1,4 +1,4 @@
-"""Sentence embedder running on ONNX Runtime (default: mdbr-leaf-ir)."""
+"""Sentence embedder running on ONNX Runtime (default: bge-small-en-v1.5)."""
 
 from __future__ import annotations
 
@@ -14,9 +14,10 @@ QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
 class OnnxTextEmbedder:
-    """Expects `model_dir` to hold `tokenizer.json` and an ONNX export with a `sentence_embedding`
-    output (see `runtime`). Only the first `dim` numbers of each vector are kept: the model is
-    trained so that they carry most of the meaning, and shorter vectors are quicker to search."""
+    """Expects `model_dir` to hold `tokenizer.json` and an ONNX export (see `runtime`). Uses its
+    `sentence_embedding` output if it has one, else the CLS token. Only the first `dim` numbers
+    of each vector are kept: the model is trained so that they carry most of the meaning, and
+    shorter vectors are quicker to search."""
 
     def __init__(
         self,
@@ -59,5 +60,8 @@ class OnnxTextEmbedder:
         feeds = {"input_ids": ids, "attention_mask": mask}
         if "token_type_ids" in self._input_names:
             feeds["token_type_ids"] = np.zeros_like(ids)
-        (vectors,) = self.session.run(["sentence_embedding"], feeds)
+        if any(o.name == "sentence_embedding" for o in self.session.get_outputs()):
+            (vectors,) = self.session.run(["sentence_embedding"], feeds)
+        else:  # BGE exports give one vector per token; the first (CLS) stands for the text
+            vectors = self.session.run(None, feeds)[0][:, 0]
         return l2_normalize(vectors[:, : self.dim])

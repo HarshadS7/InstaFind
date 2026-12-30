@@ -36,8 +36,9 @@ class SearchConfig:
     rerank_n: int = 0
     # A page is shown only if its meaning is close to the query, or it has most of its words.
     # Close means at least `dense_min_similarity`, and not far behind the best page. Tuned on
-    # bench/conversational.jsonl for mdbr-leaf-ir; another model needs other numbers.
-    dense_min_similarity: float = 0.42
+    # the off-topic queries in bench/conversational.jsonl for bge-small-en-v1.5; another
+    # model needs other numbers.
+    dense_min_similarity: float = 0.55
     dense_max_gap: float = 0.08
     min_coverage: float = 0.75  # share of the query's words, not counting stopwords
     pool: int = 60  # best candidates checked for relevance

@@ -26,7 +26,7 @@ from engine.store.vectors import VectorIndex
 
 log = logging.getLogger(__name__)
 
-TEXT_MODEL = "mdbr-leaf-ir"
+TEXT_MODEL = "bge-small-en-v1.5"
 DATABASE = "instafind.sqlite"  # in the data folder
 VECTORS = "vectors.usearch"
 

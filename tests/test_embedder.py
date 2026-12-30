@@ -7,7 +7,7 @@ import pytest
 from engine.models.base import l2_normalize
 from engine.models.onnx_text import OnnxTextEmbedder
 
-MODEL_DIR = Path(os.environ.get("INSTAFIND_TEXT_MODEL", "models/mdbr-leaf-ir"))
+MODEL_DIR = Path(os.environ.get("INSTAFIND_TEXT_MODEL", "models/bge-small-en-v1.5"))
 
 
 def test_l2_normalize_unit_length_and_zero_safe():
